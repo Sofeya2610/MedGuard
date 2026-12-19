@@ -1,0 +1,8 @@
+DDInterID_A,Drug_A,DDInterID_B,Drug_B,Level
+DDInter1,Warfarin,DDInter2,Aspirin,Major
+DDInter3,Metformin,DDInter4,Furosemide,Moderate
+DDInter5,Amlodipine,DDInter6,Digoxin,Minor
+DDInter7,Fluoxetine,DDInter8,Warfarin,Moderate
+DDInter9,Unobtainium,DDInter10,Warfarin,Major
+DDInter11,Losartan,DDInter12,Bisoprolol,Unknown
+DDInter13,Omeprazole,,Clopidogrel,

@@ -1,0 +1,34 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets and local config (keep .env.example)
+.env
+.env.*
+!.env.example
+.npmrc
+
+# local runtime data (SQLite files, caches, temp, backups, downloaded datasets)
+data/
+
+# logs
+*.log
+npm-debug.log*
+
+# documentation, plans and instructions (not part of the code repository)
+docs/
+README.md
+CLAUDE.md
+apps/api/test/fixtures/README.md
+
+# AI assistant / tooling folders
+.claude/
+.codex/
+
+# editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
