@@ -3,10 +3,10 @@ import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'data/**', 'docs/**', 'coverage/**', 'apps/web/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', 'data/**', 'docs/**', 'coverage/**', 'client/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  { files: ['scripts/**/*.mjs'], languageOptions: { globals: { ...globals.node } } },
+  { files: ['server/scripts/**/*.mjs'], languageOptions: { globals: { ...globals.node } } },
   {
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',

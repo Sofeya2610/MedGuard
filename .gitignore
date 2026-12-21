@@ -1,27 +1,37 @@
 # dependencies and build output
 node_modules/
 dist/
+build/
 coverage/
+.vite/
 *.tsbuildinfo
 
-# secrets and local config (keep .env.example)
+# secrets and local config (only .env.example files are tracked)
 .env
 .env.*
 !.env.example
+*.local
 .npmrc
 
-# local runtime data (SQLite files, caches, temp, backups, downloaded datasets)
+# local runtime data (SQLite databases, caches, temp, backups, downloaded datasets)
 data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
 
-# logs
+# logs and temporary files
 *.log
 npm-debug.log*
+*.tmp
+*.bak
 
-# documentation, plans and instructions (not part of the code repository)
-docs/
-README.md
-CLAUDE.md
-apps/api/test/fixtures/README.md
+# documentation, plans and instructions (root only: server/src/docs is source code)
+/docs/
+/README.md
+/CLAUDE.md
+/server/test/fixtures/README.md
+/Claude outputs/
 
 # AI assistant / tooling folders
 .claude/

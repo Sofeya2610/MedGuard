@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/manrope';
+
+/*
+ * MedGuard design tokens — five core colours (brief §2):
+ *   burgundy #762D45 · dusty rose #D9B8BE · warm ivory #F7F3EF · warm white #FFFCF9 · deep charcoal #30272B
+ * Every other value below is a tint, shade or transparency of these five.
+ * Semantic hues (success / caution) are restrained and only used where meaning depends on them.
+ */
+@theme {
+  --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-burgundy: #762d45;
+  --color-burgundy-700: #622438;
+  --color-burgundy-800: #4e1c2c;
+  --color-burgundy-600: color-mix(in oklab, #762d45 88%, white);
+  --color-burgundy-100: color-mix(in oklab, #762d45 10%, #fffcf9);
+  --color-burgundy-50: color-mix(in oklab, #762d45 5%, #fffcf9);
+
+  --color-rose: #d9b8be;
+  --color-rose-soft: color-mix(in oklab, #d9b8be 40%, #fffcf9);
+
+  --color-ivory: #f7f3ef;
+  --color-ivory-deep: color-mix(in oklab, #f7f3ef 82%, #d9b8be);
+  --color-surface: #fffcf9;
+
+  --color-ink: #30272b;
+  --color-ink-soft: color-mix(in oklab, #30272b 72%, #f7f3ef);
+  --color-ink-muted: color-mix(in oklab, #30272b 58%, #f7f3ef);
+  --color-line: color-mix(in oklab, #30272b 10%, #f7f3ef);
+  --color-line-strong: color-mix(in oklab, #30272b 18%, #f7f3ef);
+
+  /* restrained semantic indicators */
+  --color-ok: #3f6b52;
+  --color-ok-soft: color-mix(in oklab, #3f6b52 10%, #fffcf9);
+  --color-caution: #8a5a12;
+  --color-caution-soft: color-mix(in oklab, #b47a1e 12%, #fffcf9);
+
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  --shadow-hair: 0 0 0 1px color-mix(in oklab, #30272b 7%, transparent);
+  --shadow-soft: 0 1px 2px rgb(48 39 43 / 0.04), 0 4px 14px -6px rgb(48 39 43 / 0.08);
+  --shadow-lift: 0 1px 2px rgb(48 39 43 / 0.05), 0 18px 40px -18px rgb(118 45 69 / 0.28);
+
+  --ease-out-soft: cubic-bezier(0.22, 0.8, 0.2, 1);
+
+  --animate-fade-in: fade-in 180ms var(--ease-out-soft);
+  --animate-rise: rise 220ms var(--ease-out-soft);
+  --animate-shimmer: shimmer 1.4s linear infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  body {
+    @apply bg-ivory text-ink font-sans antialiased;
+    line-height: 1.55;
+  }
+  ::selection {
+    background: var(--color-rose);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-burgundy);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  p { text-wrap: pretty; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
