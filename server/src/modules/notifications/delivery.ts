@@ -5,6 +5,8 @@ import type { Db } from '../../db/connection.js';
 import { getConsent } from '../../core/consent.js';
 import { PermanentDeliveryError } from '../../integrations/webpush.js';
 import { signActionToken } from './action-token.js';
+import { deadlineMs } from '../adherence/state.js';
+import { caregiversOf } from './inbox.js';
 
 export const MAX_ATTEMPTS = 5;
 const LEASE_MS = 2 * 60_000;
@@ -53,13 +55,13 @@ export function nextRound(db: Db, eventId: string): number {
 }
 
 /** Queues reminder rows for the patient's eligible channels. Consent revoked (BR-09) / deleted user => nothing. */
-export function planNotifications(db: Db, eventId: string, now: Date, round = 0): number {
+export function planNotifications(db: Db, eventId: string, now: Date, round = 0, kind: 'upcoming' | 'reminder' | 'last_call' = 'reminder'): number {
   const ev = db.prepare('SELECT patient_id FROM intake_events WHERE id=?').get(eventId) as any;
   if (!ev || !getConsent(db, ev.patient_id, 'health_data')) return 0;
   const ins = insNotif(db);
   let n = 0;
   for (const c of eligibleChannels(db, ev.patient_id, now)) {
-    n += ins.run(randomUUID(), eventId, c.id, ev.patient_id, 'reminder', round, now.toISOString(), now.toISOString()).changes;
+    n += ins.run(randomUUID(), eventId, c.id, ev.patient_id, kind, round, now.toISOString(), now.toISOString()).changes;
   }
   return n;
 }
@@ -68,27 +70,54 @@ export function planNotifications(db: Db, eventId: string, now: Date, round = 0)
 export function planEscalations(db: Db, eventId: string, now: Date): number {
   const ev = db.prepare('SELECT patient_id FROM intake_events WHERE id=?').get(eventId) as any;
   if (!ev || !getConsent(db, ev.patient_id, 'health_data')) return 0;
-  const links = db
-    .prepare(
-      `SELECT caregiver_id FROM care_links WHERE patient_id=? AND status='accepted' AND receive_missed_alerts=1 AND caregiver_id IS NOT NULL`,
-    )
-    .all(ev.patient_id) as any[];
   const ins = insNotif(db);
   let n = 0;
-  for (const l of links) {
-    for (const c of eligibleChannels(db, l.caregiver_id, now)) {
-      n += ins.run(randomUUID(), eventId, c.id, l.caregiver_id, 'escalation', 0, now.toISOString(), now.toISOString()).changes;
+  for (const { caregiverId } of caregiversOf(db, ev.patient_id, 'missed')) {
+    for (const c of eligibleChannels(db, caregiverId, now)) {
+      n += ins.run(randomUUID(), eventId, c.id, caregiverId, 'escalation', 0, now.toISOString(), now.toISOString()).changes;
+    }
+  }
+  return n;
+}
+
+/** Taken / skipped doses for caregivers. Routine "taken" news is not mailed: several letters a day would bury the alerts. */
+export function planCaregiverIntake(db: Db, eventId: string, kind: 'taken' | 'skipped', now: Date): number {
+  const ev = db.prepare('SELECT patient_id FROM intake_events WHERE id=?').get(eventId) as any;
+  if (!ev || !getConsent(db, ev.patient_id, 'health_data')) return 0;
+  const ins = insNotif(db);
+  let n = 0;
+  for (const { caregiverId } of caregiversOf(db, ev.patient_id, 'intake')) {
+    for (const c of eligibleChannels(db, caregiverId, now)) {
+      if (kind === 'taken' && c.type === 'email') continue;
+      n += ins.run(randomUUID(), eventId, c.id, caregiverId, kind, 0, now.toISOString(), now.toISOString()).changes;
     }
   }
   return n;
 }
 
 type Row = {
-  id: string; event_id: string; kind: 'reminder' | 'escalation'; attempts: number;
+  id: string; event_id: string; kind: 'upcoming' | 'reminder' | 'last_call' | 'escalation' | 'taken' | 'skipped'; attempts: number;
   type: 'email' | 'push' | 'telegram'; address: string; push_subscription: string | null; channel_id: string;
   planned_at: string; ev_status: string; grace_minutes: number; trade_name: string; dose_amount: number; dose_unit: string;
+  taken_at: string | null; snoozed_until: string | null; patient_id: string; recipient_user_id: string;
   patient_name: string; patient_tz: string; recipient_tz: string;
 };
+
+const PATIENT_KINDS = ['upcoming', 'reminder', 'last_call'];
+
+/** Why a queued message must not be sent any more; null = still relevant. */
+function staleReason(db: Db, r: Row, now: Date): string | null {
+  if (PATIENT_KINDS.includes(r.kind)) {
+    if (!OPEN_STATUSES.includes(r.ev_status) || now.getTime() > deadlineMs(r)) return 'reminder no longer relevant';
+    if (r.kind === 'upcoming' && now.getTime() >= new Date(r.planned_at).getTime()) return 'the dose time has already come';
+    return null;
+  }
+  // access may have been revoked while the message was waiting for a retry
+  if (!getConsent(db, r.patient_id, 'health_data')) return 'consent revoked';
+  if (!caregiversOf(db, r.patient_id, r.kind === 'escalation' ? 'missed' : 'intake').some((c) => c.caregiverId === r.recipient_user_id)) return 'caregiver access revoked';
+  if (r.kind === 'escalation' && ['taken', 'skipped'].includes(r.ev_status)) return 'the dose is already settled';
+  return null;
+}
 
 function compose(d: AppDeps, r: Row, now: Date) {
   const local = DateTime.fromISO(r.planned_at, { zone: r.recipient_tz }).setLocale('uk').toFormat('HH:mm, d LLL');
@@ -100,12 +129,30 @@ function compose(d: AppDeps, r: Row, now: Date) {
       actions: undefined,
     };
   }
-  const expires = new Date(new Date(r.planned_at).getTime() + (r.grace_minutes + 60) * 60_000);
+  if (r.kind === 'taken' || r.kind === 'skipped') {
+    const at = r.taken_at ? DateTime.fromISO(r.taken_at, { zone: r.recipient_tz }).toFormat('HH:mm') : '';
+    return {
+      title: r.kind === 'taken' ? 'MedGuard: ліки прийнято' : 'MedGuard: прийом свідомо пропущено',
+      body:
+        r.kind === 'taken'
+          ? `${r.patient_name}: ${r.trade_name}, ${dose}, прийнято о ${at} (план: ${local}).`
+          : `${r.patient_name} позначив(ла), що не прийматиме дозу: ${r.trade_name}, ${dose} (план: ${local}). Це довідкове сповіщення, а не медична порада.`,
+      actions: undefined,
+    };
+  }
+  if (r.kind === 'upcoming') {
+    return {
+      title: 'MedGuard: незабаром прийом ліків',
+      body: `${r.trade_name}, ${dose} — ${local}. Ми нагадаємо ще раз, коли настане час.`,
+      actions: undefined,
+    };
+  }
+  const expires = new Date(deadlineMs(r) + 60 * 60_000);
   const take = signActionToken(r.event_id, 'take', d.config, now, expires);
   const snooze = signActionToken(r.event_id, 'snooze', d.config, now, expires);
   return {
-    title: 'MedGuard: час прийняти ліки',
-    body: `${r.trade_name}, ${dose} — ${local}. Не змінюйте дозування самостійно; питання — до лікаря.`,
+    title: r.kind === 'last_call' ? 'MedGuard: прийом ще не відмічено' : 'MedGuard: час прийняти ліки',
+    body: `${r.trade_name}, ${dose} — ${local}.${r.kind === 'last_call' ? ` Відмітьте до ${DateTime.fromMillis(deadlineMs(r), { zone: r.recipient_tz }).toFormat('HH:mm')}.` : ''} Не змінюйте дозування самостійно; питання — до лікаря.`,
     actions: { take, snooze },
   };
 }
@@ -126,7 +173,7 @@ async function deliverBatch(d: AppDeps, now: Date, res: { sent: number; failed: 
   const due = d.db
     .prepare(
       `SELECT n.id, n.event_id, n.kind, n.attempts, n.channel_id, c.type, c.address, c.push_subscription,
-              e.planned_at, e.status ev_status, s.grace_minutes, dr.trade_name, p.dose_amount, p.dose_unit,
+              n.recipient_user_id, e.patient_id, e.taken_at, e.snoozed_until, e.planned_at, e.status ev_status, s.grace_minutes, dr.trade_name, p.dose_amount, p.dose_unit,
               pu.full_name patient_name, pu.timezone patient_tz, ru.timezone recipient_tz
        FROM notifications n
        JOIN notification_channels c ON c.id=n.channel_id
@@ -148,22 +195,21 @@ async function deliverBatch(d: AppDeps, now: Date, res: { sent: number; failed: 
     // lease: a concurrent/overlapping run cannot pick the same row up
     if (claim.run(new Date(now.getTime() + LEASE_MS).toISOString(), r.id, nowIso).changes !== 1) continue;
 
-    const stale =
-      r.kind === 'reminder' &&
-      (!OPEN_STATUSES.includes(r.ev_status) || now.getTime() > new Date(r.planned_at).getTime() + r.grace_minutes * 60_000);
+    const stale = staleReason(d.db, r, now);
     if (stale) {
-      close.run('failed', 'skipped: reminder no longer relevant', r.id);
+      close.run('failed', `skipped: ${stale}`, r.id);
       res.skipped++;
       continue;
     }
     try {
       const msg = compose(d, r, now);
+      const path = PATIENT_KINDS.includes(r.kind) ? '/today' : '/notifications';
       let providerMsgId: string | undefined;
       if (r.type === 'email') {
-        providerMsgId = (await d.mailer.send({ to: r.address, subject: msg.title, text: `${msg.body}\n\n${d.config.appUrl}/today` })).providerMsgId;
+        providerMsgId = (await d.mailer.send({ to: r.address, subject: msg.title, text: `${msg.body}\n\n${d.config.appUrl}${path}` })).providerMsgId;
       } else if (r.type === 'push') {
         await d.push.send(JSON.parse(r.push_subscription ?? '{}'), {
-          title: msg.title, body: msg.body, eventId: r.event_id, kind: r.kind,
+          title: msg.title, body: msg.body, eventId: r.event_id, kind: r.kind, url: path,
           ...(msg.actions ? { actionToken: msg.actions.take, snoozeToken: msg.actions.snooze, actions: ['take', 'snooze'] } : {}),
         });
       } else {

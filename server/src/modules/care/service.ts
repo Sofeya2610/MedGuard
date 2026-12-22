@@ -3,6 +3,7 @@ import type { AppDeps } from '../../core/deps.js';
 import { HttpError } from '../../core/errors.js';
 import { audit } from '../../core/audit.js';
 import { getConsent } from '../../core/consent.js';
+import { addInbox, forgetInvite, settleInvite } from '../notifications/inbox.js';
 
 const linkDto = (r: any) => ({
   id: r.id as string,
@@ -13,6 +14,7 @@ const linkDto = (r: any) => ({
   status: r.status as 'pending' | 'accepted' | 'revoked',
   canViewHistory: Boolean(r.can_view_history),
   receiveMissedAlerts: Boolean(r.receive_missed_alerts),
+  receiveIntakeAlerts: Boolean(r.receive_intake_alerts),
   createdAt: r.created_at as string,
 });
 
@@ -23,7 +25,7 @@ export class CareService {
     return this.d.db.prepare('SELECT id,email,role,full_name FROM users WHERE id=?').get(userId) as any;
   }
 
-  async invite(patientId: string, body: { email: string; canViewHistory: boolean; receiveMissedAlerts: boolean }) {
+  async invite(patientId: string, body: { email: string; canViewHistory: boolean; receiveMissedAlerts: boolean; receiveIntakeAlerts: boolean }) {
     const { db, clock, mailer, config } = this.d;
     const patient = this.me(patientId);
     if (patient.email.toLowerCase() === body.email.toLowerCase())
@@ -33,13 +35,14 @@ export class CareService {
     const cg = db.prepare("SELECT id FROM users WHERE email=? AND role='caregiver' AND deleted_at IS NULL").get(body.email) as any;
     const id = existing?.id ?? randomUUID();
     if (existing)
-      db.prepare("UPDATE care_links SET status='pending', caregiver_id=?, can_view_history=?, receive_missed_alerts=? WHERE id=?").run(
-        cg?.id ?? null, body.canViewHistory ? 1 : 0, body.receiveMissedAlerts ? 1 : 0, id,
+      db.prepare("UPDATE care_links SET status='pending', caregiver_id=?, can_view_history=?, receive_missed_alerts=?, receive_intake_alerts=? WHERE id=?").run(
+        cg?.id ?? null, body.canViewHistory ? 1 : 0, body.receiveMissedAlerts ? 1 : 0, body.receiveIntakeAlerts ? 1 : 0, id,
       );
     else
       db.prepare(
-        `INSERT INTO care_links(id,patient_id,caregiver_id,invite_email,status,can_view_history,receive_missed_alerts,created_at) VALUES (?,?,?,?,'pending',?,?,?)`,
-      ).run(id, patientId, cg?.id ?? null, body.email, body.canViewHistory ? 1 : 0, body.receiveMissedAlerts ? 1 : 0, clock.now().toISOString());
+        `INSERT INTO care_links(id,patient_id,caregiver_id,invite_email,status,can_view_history,receive_missed_alerts,receive_intake_alerts,created_at) VALUES (?,?,?,?,'pending',?,?,?,?)`,
+      ).run(id, patientId, cg?.id ?? null, body.email, body.canViewHistory ? 1 : 0, body.receiveMissedAlerts ? 1 : 0, body.receiveIntakeAlerts ? 1 : 0, clock.now().toISOString());
+    forgetInvite(db, id); // a repeated invitation is a new event; the feed adds it when the caregiver opens it
     audit(db, { userId: patientId, action: 'care.invite', entity: 'care_link', entityId: id }, clock.now());
     try {
       await mailer.send({
@@ -68,7 +71,7 @@ export class CareService {
     return rows.map(linkDto);
   }
 
-  patch(userId: string, role: string, linkId: string, body: { status?: 'accepted' | 'revoked'; canViewHistory?: boolean; receiveMissedAlerts?: boolean }) {
+  patch(userId: string, role: string, linkId: string, body: { status?: 'accepted' | 'revoked'; canViewHistory?: boolean; receiveMissedAlerts?: boolean; receiveIntakeAlerts?: boolean }) {
     const { db, clock } = this.d;
     const link = db.prepare('SELECT * FROM care_links WHERE id=?').get(linkId) as any;
     const u = this.me(userId);
@@ -79,15 +82,25 @@ export class CareService {
     if (body.status === 'accepted') {
       if (!isCaregiver || link.status !== 'pending') throw new HttpError(409, 'invalid_transition', 'Only the invited caregiver can accept a pending invitation');
       db.prepare("UPDATE care_links SET status='accepted', caregiver_id=? WHERE id=?").run(userId, linkId);
+      settleInvite(db, linkId, clock.now());
+      addInbox(db, { userId: link.patient_id, kind: 'link_accepted', linkId, data: { caregiver: u.full_name, email: link.invite_email } }, clock.now());
     }
     if (body.status === 'revoked') {
       if (link.status === 'revoked') throw new HttpError(409, 'invalid_transition', 'Link already revoked');
       db.prepare("UPDATE care_links SET status='revoked' WHERE id=?").run(linkId);
+      if (isCaregiver) {
+        settleInvite(db, linkId, clock.now());
+        const kind = link.status === 'pending' ? 'link_declined' : 'link_left';
+        addInbox(db, { userId: link.patient_id, kind, linkId, data: { caregiver: u.full_name, email: link.invite_email } }, clock.now());
+      } else if (link.status === 'accepted' && link.caregiver_id) {
+        addInbox(db, { userId: link.caregiver_id, kind: 'care_revoked', patientId: link.patient_id, linkId }, clock.now());
+      } else forgetInvite(db, linkId);
     }
     if (isPatient) {
       if (body.canViewHistory !== undefined) db.prepare('UPDATE care_links SET can_view_history=? WHERE id=?').run(body.canViewHistory ? 1 : 0, linkId);
       if (body.receiveMissedAlerts !== undefined) db.prepare('UPDATE care_links SET receive_missed_alerts=? WHERE id=?').run(body.receiveMissedAlerts ? 1 : 0, linkId);
-    } else if (body.canViewHistory !== undefined || body.receiveMissedAlerts !== undefined) {
+      if (body.receiveIntakeAlerts !== undefined) db.prepare('UPDATE care_links SET receive_intake_alerts=? WHERE id=?').run(body.receiveIntakeAlerts ? 1 : 0, linkId);
+    } else if (body.canViewHistory !== undefined || body.receiveMissedAlerts !== undefined || body.receiveIntakeAlerts !== undefined) {
       throw new HttpError(403, 'forbidden', 'Only the patient can change permissions');
     }
     audit(db, { userId, action: 'care.link_update', entity: 'care_link', entityId: linkId, payload: body }, clock.now());

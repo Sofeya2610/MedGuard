@@ -39,6 +39,7 @@ export function useIntakeActions() {
       setBusyId(null);
       void qc.invalidateQueries({ queryKey: ['intake'] });
       void qc.invalidateQueries({ queryKey: ['adherence'] });
+      void qc.invalidateQueries({ queryKey: ['inbox'] });
     }
   };
   return { run, busyId };

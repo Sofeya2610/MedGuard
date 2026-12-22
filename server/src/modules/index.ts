@@ -8,6 +8,7 @@ import { prescriptionRoutes } from './prescriptions/routes.js';
 import { schedulingRoutes } from './scheduling/routes.js';
 import { registerSchedulingListeners } from './scheduling/service.js';
 import { channelRoutes } from './notifications/channels.routes.js';
+import { inboxRoutes } from './notifications/inbox.routes.js';
 import { intakeRoutes } from './adherence/intake.routes.js';
 import { careRoutes } from './care/routes.js';
 import { reportRoutes } from './reports/routes.js';
@@ -25,6 +26,7 @@ export function mountModules(api: Router, deps: AppDeps): void {
   api.use(schedulingRoutes(deps));
   registerSchedulingListeners(deps);
   api.use(channelRoutes(deps));
+  api.use(inboxRoutes(deps));
   api.use(intakeRoutes(deps));
   api.use(careRoutes(deps));
   api.use(reportRoutes(deps));

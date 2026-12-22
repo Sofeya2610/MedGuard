@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { PrescriptionCreateBody, PrescriptionPatchBody, RxStatus, ScheduleInputT } from '@medguard/shared';
 import type { AppDeps } from '../../core/deps.js';
 import { HttpError } from '../../core/errors.js';
+import { notifyCourseStatus } from '../notifications/inbox.js';
 import { audit } from '../../core/audit.js';
 import type { CompatibilityService, ComputedCheck } from '../interaction/service.js';
 import { getDrug } from '../catalog/service.js';
@@ -164,6 +165,7 @@ export class PrescriptionService {
       if (body.instructions !== undefined) db.prepare('UPDATE prescriptions SET instructions=? WHERE id=?').run(body.instructions, id);
       if (body.endDate !== undefined) db.prepare('UPDATE prescriptions SET end_date=? WHERE id=?').run(body.endDate, id);
       audit(db, { userId, action: body.status ? `prescription.${body.status}` : 'prescription.update', entity: 'prescription', entityId: id, payload: body }, clock.now());
+      if (body.status && body.status !== cur.status) notifyCourseStatus(db, userId, id, body.status, clock.now());
       return computed ? this.compat.storeCheck(userId, 'manual', computed, body.acknowledgedFindingIds) : undefined;
     })();
     this.d.events.emit('rx-changed', { userId, prescriptionId: id });
@@ -176,6 +178,7 @@ export class PrescriptionService {
     if (cur.status === 'cancelled') return;
     if (cur.status === 'completed') throw new HttpError(409, 'invalid_transition', 'A completed course cannot be cancelled');
     this.d.db.prepare("UPDATE prescriptions SET status='cancelled' WHERE id=?").run(id);
+    notifyCourseStatus(this.d.db, userId, id, 'cancelled', this.d.clock.now());
     audit(this.d.db, { userId, action: 'prescription.cancelled', entity: 'prescription', entityId: id }, this.d.clock.now());
     this.d.events.emit('rx-changed', { userId, prescriptionId: id });
   }

@@ -213,7 +213,7 @@ export function AppShell() {
           </div>
 
           <div className="ml-auto flex items-center gap-1.5">
-            {role === 'patient' && <RemindersPopover />}
+            {role !== 'admin' && <RemindersPopover />}
             <UserMenu />
           </div>
         </header>

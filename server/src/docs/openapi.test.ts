@@ -11,6 +11,7 @@ const CATALOG = [
   'POST /checks', 'GET /checks', 'GET /checks/{id}', 'POST /findings/{id}/acknowledge',
   'GET /intake/today', 'GET /intake', 'POST /intake/{id}/take', 'POST /intake/{id}/snooze', 'POST /intake/{id}/skip', 'GET /adherence',
   'GET /channels', 'POST /channels', 'PATCH /channels/{id}', 'DELETE /channels/{id}', 'POST /channels/push/subscribe', 'GET /channels/push/public-key', 'POST /channels/telegram/link-code', 'POST /telegram/webhook/{secret}',
+  'GET /notifications', 'POST /notifications/read-all', 'POST /notifications/{id}/read',
   'GET /care/links', 'POST /care/links', 'PATCH /care/links/{id}', 'GET /care/patients', 'GET /care/patients/{id}/adherence', 'GET /care/patients/{id}/intake',
   'GET /reports/adherence.pdf', 'GET /reports/course.pdf', 'GET /reports/intake.csv',
   'POST /admin/sync/{source}', 'GET /admin/sync-runs', 'GET /admin/drug-mapping', 'PUT /admin/drug-mapping', 'GET /admin/rules', 'POST /admin/rules', 'DELETE /admin/rules/{id}',

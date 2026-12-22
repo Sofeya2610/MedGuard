@@ -49,11 +49,13 @@ async function buildWorld(): Promise<World> {
   const lAcc = link('cg-acc@x.com', 'accepted', cgAcc.id);
   link('cg-pen@x.com', 'pending', cgPen.id);
   link('cg-rev@x.com', 'revoked', cgRev.id);
+  const inbox = crypto.randomUUID();
+  db.prepare("INSERT INTO inbox_notifications(id,user_id,kind,patient_id,event_id,dedupe_key,created_at) VALUES (?,?,'dose_due',?,?,'k1',?)").run(inbox, A.id, A.id, event.id, clock.now().toISOString());
   db.prepare("UPDATE users SET deleted_at=? WHERE id=?").run(clock.now().toISOString(), deleted.id);
 
   return {
     snapshot: db.serialize(),
-    ids: { rx: rx1, check: check.checkId, finding: check.findings[0].id, event: event.id, channel, link: lAcc, patient: A.id },
+    ids: { rx: rx1, check: check.checkId, finding: check.findings[0].id, event: event.id, inbox, channel, link: lAcc, patient: A.id },
     users: {
       anon: null, A: { id: A.id, email: 'a@x.com' }, B: { id: B.id, email: 'b@x.com' }, noConsent: { id: noConsent.id, email: 'noc@x.com' },
       cgAcc: { id: cgAcc.id, email: 'cg-acc@x.com' }, cgPen: { id: cgPen.id, email: 'cg-pen@x.com' }, cgRev: { id: cgRev.id, email: 'cg-rev@x.com' },
@@ -126,6 +128,9 @@ const ROUTES: Route[] = [
   { m: 'post', path: '/channels/push/subscribe', roles: PC, body: { endpoint: 'https://push.example/x', keys: { p256dh: 'a', auth: 'b' } } },
   { m: 'get', path: '/channels/push/public-key', roles: PC, get200: true },
   { m: 'post', path: '/channels/telegram/link-code', roles: PC },
+  { m: 'get', path: '/notifications', roles: PC, query: ['unread'], get200: true },
+  { m: 'post', path: '/notifications/{inbox}/read', roles: PC, owner: true },
+  { m: 'post', path: '/notifications/read-all', roles: PC },
   { m: 'get', path: '/care/links', roles: PC, get200: true },
   { m: 'post', path: '/care/links', roles: P, body: { email: 'someone@x.com' } },
   {

@@ -12,6 +12,7 @@ import type {
   DrugHit,
   DrugLabel,
   HealthProfile,
+  InboxPage,
   IntakeEvent,
   Me,
   Paged,
@@ -38,6 +39,7 @@ export const qk = {
   channels: ['channels'] as const,
   care: ['care', 'links'] as const,
   carePatients: ['care', 'patients'] as const,
+  inbox: (page: number, unread: boolean, limit: number) => ['inbox', page, unread, limit] as const,
 };
 
 /* ── account ─────────────────────────────────────────── */
@@ -114,6 +116,23 @@ export const useChannels = () => useQuery({ queryKey: qk.channels, queryFn: asyn
 export const useCareLinks = () => useQuery({ queryKey: qk.care, queryFn: async () => (await get<{ items: CareLink[] }>('/care/links')).items });
 export const useCarePatients = () =>
   useQuery({ queryKey: qk.carePatients, queryFn: async () => (await get<{ items: CareLink[] }>('/care/patients')).items });
+
+/* ── in-app notifications ────────────────────────────── */
+export const useInbox = (page = 1, unread = false, limit = 20) =>
+  useQuery({
+    queryKey: qk.inbox(page, unread, limit),
+    queryFn: () => get<InboxPage>('/notifications', { page, limit, ...(unread ? { unread: true } : {}) }),
+    refetchInterval: 30_000,
+    placeholderData: keepPreviousData,
+  });
+export function useInboxActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['inbox'] });
+  return {
+    read: useMutation({ mutationFn: (id: string) => http.post(`/notifications/${id}/read`), onSettled: refresh }),
+    readAll: useMutation({ mutationFn: () => http.post('/notifications/read-all'), onSettled: refresh }),
+  };
+}
 
 /* ── admin ───────────────────────────────────────────── */
 export const useSyncRuns = (page = 1) => useQuery({ queryKey: ['admin', 'runs', page], queryFn: () => get<Paged<SyncRun>>('/admin/sync-runs', { page, limit: 20 }) });

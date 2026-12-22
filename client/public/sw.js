@@ -21,6 +21,8 @@ self.addEventListener('push', (event) => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: data.eventId ? `intake-${data.eventId}` : undefined,
+      // the next step of the same dose replaces the previous one but must still be noticed
+      renotify: Boolean(data.eventId),
       data,
       actions,
     }),
@@ -39,14 +41,15 @@ self.addEventListener('notificationclick', (event) => {
     });
   if (event.action === 'take' && data.actionToken) return event.waitUntil(call('take', data.actionToken, {}));
   if (event.action === 'snooze' && data.snoozeToken) return event.waitUntil(call('snooze', data.snoozeToken, { minutes: 30 }));
+  const url = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') ? data.url : '/today';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).origin === self.location.origin);
       if (open) {
-        open.navigate('/today');
+        open.navigate(url);
         return open.focus();
       }
-      return self.clients.openWindow('/today');
+      return self.clients.openWindow(url);
     }),
   );
 });
