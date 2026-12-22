@@ -39,7 +39,8 @@ export function sqliteRules(db: Db): RuleLookup {
   };
 }
 
-type DrugCtx = { drugId: number; substances: number[] };
+/** verified=false: some ingredient is unknown or absent from the interaction dataset, so the check cannot be complete. */
+type DrugCtx = { drugId: number; substances: number[]; verified: boolean };
 export type ComputedCheck = { result: CheckResult; inputHash: string };
 
 export class CompatibilityService {
@@ -53,6 +54,20 @@ export class CompatibilityService {
     return p ? (JSON.parse(p.conditions) as string[]) : [];
   }
 
+  private context(drugId: number, substances: number[]): DrugCtx {
+    const { db } = this.d;
+    const known = substances.length > 0 && Boolean(db.prepare('SELECT 1 FROM drugs WHERE id=? AND normalized=1').get(drugId));
+    if (!known || !db.prepare("SELECT 1 FROM interactions WHERE source='ddinter' LIMIT 1").get()) return { drugId, substances, verified: known };
+    const uncovered = db
+      .prepare(
+        `SELECT 1 FROM active_substances s WHERE s.id IN (${substances.map(() => '?').join(',')}) AND s.ddinter_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.substance_a_id=s.id)
+         AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.substance_b_id=s.id) LIMIT 1`,
+      )
+      .get(...substances);
+    return { drugId, substances, verified: !uncovered };
+  }
+
   private activeDrugs(userId: string, excludePrescriptionId?: string): DrugCtx[] {
     const rows = this.d.db
       .prepare(`SELECT drug_id FROM prescriptions WHERE patient_id=? AND status='active' ${excludePrescriptionId ? 'AND id<>?' : ''}`)
@@ -62,7 +77,7 @@ export class CompatibilityService {
     for (const r of rows) {
       if (seen.has(r.drug_id)) continue; // two prescriptions of the same drug are one drug for the check
       seen.add(r.drug_id);
-      out.push({ drugId: r.drug_id, substances: substanceIdsOfDrug(this.d.db, r.drug_id) });
+      out.push(this.context(r.drug_id, substanceIdsOfDrug(this.d.db, r.drug_id)));
     }
     return out;
   }
@@ -71,7 +86,7 @@ export class CompatibilityService {
     const exists = this.d.db.prepare('SELECT 1 FROM drugs WHERE id=?').get(drugId);
     if (!exists) throw new HttpError(404, 'not_found', 'Drug not found');
     const n = await normalizeDrugToSubstances(this.d.db, this.d.rxnorm, drugId);
-    return { ctx: { drugId, substances: n.substanceIds }, degraded: n.degraded };
+    return { ctx: this.context(drugId, n.substanceIds), degraded: n.degraded };
   }
 
   private result(findings: Finding[], unverified: number[], dataVersion: string, degraded: boolean): CheckResult {
@@ -98,7 +113,7 @@ export class CompatibilityService {
     );
     const hit = this.d.cache.get(key) as CheckResult | undefined;
     if (hit) return { ...hit, cached: true };
-    const unverified = [cand, ...active].filter((x) => x.substances.length === 0).map((x) => x.drugId);
+    const unverified = [cand, ...active].filter((x) => !x.verified).map((x) => x.drugId);
     const findings = cand.substances.length
       ? evaluate(
           { newSubstances: cand.substances, newDrugId: cand.drugId, active: active.filter((a) => a.substances.length), conditions },
@@ -133,7 +148,7 @@ export class CompatibilityService {
       );
     });
     const unique = new Map(findings.map((f) => [f.fingerprint!, f]));
-    const unverified = drugs.filter((x) => x.substances.length === 0).map((x) => x.drugId);
+    const unverified = drugs.filter((x) => !x.verified).map((x) => x.drugId);
     const result = this.result(sortBySeverity([...unique.values()]), unverified, dataVersion, degraded);
     const inputHash = cacheKey(drugs.map((x) => `d:${x.drugId}:${x.substances.join(',')}`), conditions, dataVersion);
     return { result, inputHash };

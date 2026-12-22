@@ -9,6 +9,7 @@ import { useSyncRuns } from '@/shared/api/queries';
 import type { SyncRun } from '@/shared/api/types';
 import { formatDateTime } from '@/shared/lib/dates';
 import { cn } from '@/shared/lib/cn';
+import { decodeCsvFile } from '@/shared/lib/csv';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -50,6 +51,7 @@ function SourceCard({ source, onRan }: { source: Source; onRan: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [download, setDownload] = useState(false);
   const [createMissing, setCreateMissing] = useState(false);
+  const [replaceDemo, setReplaceDemo] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +61,7 @@ function SourceCard({ source, onRan }: { source: Source; onRan: () => void }) {
     try {
       const body: Record<string, unknown> = {};
       if (source === 'drlz') {
-        if (file) body.text = await file.text();
+        if (file) body.text = await decodeCsvFile(file, encoding.trim() || undefined);
         else if (url.trim()) body.url = url.trim();
         else if (path.trim()) body.path = path.trim();
         if (encoding.trim()) body.encoding = encoding.trim();
@@ -69,6 +71,7 @@ function SourceCard({ source, onRan }: { source: Source; onRan: () => void }) {
         else if (path.trim()) body.path = path.trim();
         if (createMissing) body.createMissing = true;
       }
+      if (source !== 'rxnorm-map' && replaceDemo) body.replaceDemo = true;
       const { data } = await http.post<SyncRun>(`/admin/sync/${source}`, body, { timeout: 10 * 60_000 });
       if (data.status === 'success') toast.success(t('admin.sync.ok', { added: data.rowsAdded, updated: data.rowsUpdated }));
       else setError(data.error ?? t('error.generic'));
@@ -127,6 +130,12 @@ function SourceCard({ source, onRan }: { source: Source; onRan: () => void }) {
             </label>
           </>
         )}
+        {source !== 'rxnorm-map' && (
+          <label className="flex cursor-pointer items-start gap-3">
+            <Checkbox checked={replaceDemo} onCheckedChange={(v) => setReplaceDemo(v === true)} className="mt-0.5" />
+            <span className="text-[15px] text-ink">{t(`admin.sync.replaceDemo.${source}` as MessageKey)}</span>
+          </label>
+        )}
         {source === 'rxnorm-map' && <p className="text-[15px] text-ink-soft">{t('admin.sync.rxnormBody')}</p>}
         {error && (
           <p role="alert" className="rounded-md bg-burgundy-50 p-3 text-sm text-ink ring-1 ring-rose">
@@ -151,7 +160,7 @@ export function AdminSyncPage() {
   return (
     <>
       <PageHeader title={t('admin.sync.title')} description={t('admin.sync.subtitle')} />
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {(['drlz', 'ddinter', 'rxnorm-map'] as const).map((s) => (
           <SourceCard key={s} source={s} onRan={() => void qc.invalidateQueries({ queryKey: ['admin'] })} />
         ))}
