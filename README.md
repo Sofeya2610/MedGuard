@@ -31,15 +31,30 @@ Main features:
 ### Project structure
 
 ```
-MedGuard/
-├─ apps/
-│  ├─ api/          # Express REST API, scheduler, CLI scripts
-│  └─ web/          # React SPA (features/, shared/ui design system, i18n)
-├─ packages/
-│  └─ shared/       # Zod schemas, enums and types shared by API and SPA
-├─ data/            # SQLite database and imported datasets (not in git)
-├─ docs/            # Plan, progress, decisions, test results
-└─ scripts/         # Build and backup helpers
+sofa_web/
+├─ client/              # React SPA (Vite)
+│  ├─ public/           # Service worker, manifest, icons
+│  └─ src/
+│     ├─ app/           # Router and application shell
+│     ├─ features/      # Screens: auth, today, course, check, history, care, admin, settings…
+│     ├─ shared/        # API client, UI components, hooks, helpers
+│     ├─ i18n/          # Ukrainian and English texts
+│     └─ pages/         # Public pages
+├─ server/              # Express REST API
+│  ├─ src/
+│  │  ├─ modules/       # Feature modules: auth, prescriptions, interaction, adherence, care, admin…
+│  │  ├─ core/          # Auth, roles, errors, validation, rate limits, cache
+│  │  ├─ db/            # Connection, migrations, demo seed
+│  │  ├─ jobs/          # In-process reminder scheduler
+│  │  ├─ integrations/  # Mail, Telegram, Web Push, RxNorm, openFDA
+│  │  ├─ cli/           # Admin and data import commands
+│  │  └─ docs/          # OpenAPI specification
+│  ├─ scripts/          # Build and database backup helpers
+│  ├─ test/             # Test helpers and tests
+│  ├─ data/             # SQLite database and datasets
+│  └─ .env.example      # Environment template
+├─ shared/              # Zod schemas and types used by client and server
+└─ docs/                # Plan, progress, decisions, test results
 ```
 
 ---
