@@ -19,9 +19,8 @@ import { ErrorState } from '@/shared/ui/states';
 import { DrugSearch } from '@/features/drugs/DrugSearch';
 import { CompatibilityPanel, majorFingerprints } from '@/features/check/CompatibilityPanel';
 import { FormAlert } from '@/features/auth/FormAlert';
+import { UnitSelect, unitForForm } from './UnitSelect';
 import { ScheduleEditor, scheduleErrors, type ScheduleDraft } from './ScheduleEditor';
-
-const UNITS = ['табл.', 'капс.', 'мг', 'мл', 'крап.', 'дозу'];
 
 function newKey(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -42,12 +41,14 @@ export function NewPrescriptionPage() {
     if (pre.data && !hit) setHit({ id: pre.data.id, tradeName: pre.data.tradeName, inn: pre.data.inn, form: pre.data.form, strength: pre.data.strength, score: 1 });
     // only once, when the preselected drug arrives
   }, [pre.data]);
+  // another medicine: the previous unit may not fit it
+  useEffect(() => setDoseUnit(unitForForm(hit?.form)), [hit?.id]);
   const drug = useDrug(hit?.id);
   const preview = usePreviewCheck(hit?.id);
   const active = usePrescriptions('active');
 
   const [doseAmount, setDoseAmount] = useState('1');
-  const [doseUnit, setDoseUnit] = useState('табл.');
+  const [doseUnit, setDoseUnit] = useState('');
   const [withFood, setWithFood] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [startDate, setStartDate] = useState(() => todayIso(tz));
@@ -198,13 +199,8 @@ export function NewPrescriptionPage() {
                 <Input inputMode="decimal" value={doseAmount} onChange={(e) => setDoseAmount(e.target.value)} className="tabular" />
               </Field>
               <Field label={t('rxForm.unit')} error={submitted ? errs.unit : undefined}>
-                <Input list="dose-units" value={doseUnit} maxLength={20} onChange={(e) => setDoseUnit(e.target.value)} />
+                <UnitSelect key={hit?.id} value={doseUnit} onChange={setDoseUnit} />
               </Field>
-              <datalist id="dose-units">
-                {UNITS.map((u) => (
-                  <option key={u} value={u} />
-                ))}
-              </datalist>
               <Field label={t('rxForm.start')} error={submitted ? errs.start : undefined}>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
               </Field>
