@@ -133,7 +133,7 @@ export function buildOpenApi(): Record<string, any> {
   op('post', '/channels/verify-email', { tag: 'Notifications', summary: 'Verify an email channel with the mailed token', body: 'VerifyEmailBody', auth: false });
   op('post', '/channels/push/subscribe', { tag: 'Notifications', summary: 'Store a Web Push subscription', body: 'PushSubscribeBody', auth: PC, ok: 201 });
   op('get', '/channels/push/public-key', { tag: 'Notifications', summary: 'VAPID public key', auth: PC });
-  op('post', '/channels/telegram/link-code', { tag: 'Notifications', summary: 'Single-use 10-minute Telegram link code', auth: PC, ok: 201 });
+  op('post', '/channels/telegram/link-code', { tag: 'Notifications', summary: 'Single-use 10-minute Telegram link code with a direct link to the bot (botUrl)', auth: PC, ok: 201 });
   op('post', '/telegram/webhook/{secret}', { tag: 'Notifications', summary: 'Telegram bot webhook (secret in path)', auth: false, extra: { 404: 'Wrong secret or webhook mode off' } });
   op('get', '/notifications', { tag: 'Notifications', summary: 'In-app feed of the patient or caregiver, newest first, with the unread count', auth: PC, query: paging.extend({ unread: z.enum(['true', 'false']).optional() }) });
   op('post', '/notifications/read-all', { tag: 'Notifications', summary: 'Mark every feed item as read', auth: PC });

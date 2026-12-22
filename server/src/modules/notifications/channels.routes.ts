@@ -26,14 +26,14 @@ export function channelRoutes(d: AppDeps, svc = new ChannelService(d)): Router {
   r.get('/channels', ...guard, (req, res) => void res.json({ items: svc.list(req.user!.id) }));
   r.get('/channels/push/public-key', ...guard, (_req, res) => void res.json({ publicKey: d.config.vapid.publicKey ?? null }));
   r.post('/channels', ...guard, validate(ChannelCreateBody, 'body'), async (req, res) => {
-    if (req.body.type === 'telegram') return void res.status(201).json(svc.telegramLinkCode(req.user!.id));
+    if (req.body.type === 'telegram') return void res.status(201).json(await svc.telegramLinkCode(req.user!.id));
     res.status(201).json(await svc.addEmail(req.user!.id, req.body.address, req.body));
   });
   r.post('/channels/verify-email', validate(TokenBody, 'body'), (req, res) => void res.json(svc.verifyEmailChannel(req.body.token)));
   r.post('/channels/push/subscribe', ...guard, validate(PushSubscribeBody, 'body'), (req, res) =>
     void res.status(201).json(svc.subscribePush(req.user!.id, req.body)),
   );
-  r.post('/channels/telegram/link-code', ...guard, (req, res) => void res.status(201).json(svc.telegramLinkCode(req.user!.id)));
+  r.post('/channels/telegram/link-code', ...guard, async (req, res) => void res.status(201).json(await svc.telegramLinkCode(req.user!.id)));
   r.patch('/channels/:id', ...guard, validate(IdParams, 'params'), validate(ChannelPatchBody, 'body'), (req, res) =>
     void res.json(svc.patch(req.user!.id, String(req.params.id), req.body)),
   );

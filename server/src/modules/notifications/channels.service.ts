@@ -97,16 +97,22 @@ export class ChannelService {
     audit(this.d.db, { userId, action: 'channel.remove', entity: 'channel', entityId: id }, this.d.clock.now());
   }
 
-  telegramLinkCode(userId: string) {
+  /** `botUrl` opens the bot with the code filled in; null when the bot is off or its name could not be read. */
+  async telegramLinkCode(userId: string) {
+    const { telegram } = this.d.config;
+    const enabled = telegram.mode !== 'off' && Boolean(telegram.botToken);
+    const bot = enabled ? await this.d.telegram.botUsername?.().catch(() => undefined) : undefined;
     const code = createOneTimeToken(this.d.db, userId, 'telegram_link', TELEGRAM_CODE_TTL, this.d.clock.now());
     return {
+      enabled,
+      botUrl: bot ? `https://t.me/${bot}?start=${code}` : null,
       code,
       expiresAt: new Date(this.d.clock.now().getTime() + TELEGRAM_CODE_TTL).toISOString(),
       instruction: `Надішліть боту команду /start ${code}`,
     };
   }
 
-  /** Telegram webhook update handler. Dedupes by update_id; binds chat on `/start CODE`. */
+  /** Handles one Telegram update (webhook or polling). Dedupes by update_id; binds chat on `/start CODE`. */
   async handleTelegramUpdate(update: any): Promise<void> {
     const { db, clock } = this.d;
     const uid = Number(update?.update_id);
@@ -115,6 +121,7 @@ export class ChannelService {
     if (!fresh) return; // replayed
     const cb = update.callback_query;
     if (cb?.data) {
+      if (cb.id) await this.d.telegram.answerCallback?.(String(cb.id)).catch(() => undefined);
       // inline button from a reminder: take:<eventId> | snooze:<eventId>:<10|30|60>
       const chat = String(cb.message?.chat?.id ?? cb.from?.id ?? '');
       const ch = db
@@ -149,6 +156,10 @@ export class ChannelService {
         } else {
           await this.d.telegram.sendMessage(String(chatId), 'Код недійсний або прострочений. Створіть новий у налаштуваннях MedGuard.').catch(() => undefined);
         }
+      } else if (/^\/start\b/.test(text.trim())) {
+        await this.d.telegram
+          .sendMessage(String(chatId), 'Щоб підключити нагадування, відкрийте в MedGuard «Налаштування → Нагадування» і натисніть «Підключити Telegram».')
+          .catch(() => undefined);
       }
     }
   }

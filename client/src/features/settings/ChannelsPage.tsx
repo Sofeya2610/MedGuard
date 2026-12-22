@@ -125,8 +125,19 @@ function TelegramDialog({ onDone }: { onDone: () => void }) {
       <DialogContent title={t('channels.telegramTitle')} description={t('channels.telegramHint')}>
         {busy || !code ? (
           <Spinner />
+        ) : !code.enabled ? (
+          <p role="note" className="rounded-md bg-caution-soft p-3.5 text-[15px] text-ink">
+            {t('channels.telegramOff')}
+          </p>
         ) : (
           <div className="space-y-4">
+            {code.botUrl && (
+              <Button asChild className="w-full">
+                <a href={code.botUrl} target="_blank" rel="noreferrer">
+                  <Send aria-hidden /> {t('channels.telegramOpen')}
+                </a>
+              </Button>
+            )}
             <div className="rounded-md bg-ivory p-4 text-center ring-1 ring-line">
               <p className="text-sm text-ink-muted">{t('channels.telegramSend')}</p>
               <p className="tabular mt-2 select-all text-xl font-bold tracking-wide text-ink">/start {code.code}</p>

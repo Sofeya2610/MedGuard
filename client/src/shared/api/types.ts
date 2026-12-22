@@ -90,7 +90,7 @@ export type Channel = {
   quietFrom: string | null;
   quietTo: string | null;
 };
-export type TelegramCode = { code: string; expiresAt: string; instruction: string };
+export type TelegramCode = { enabled: boolean; botUrl: string | null; code: string; expiresAt: string; instruction: string };
 
 export type CareLink = {
   id: string;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createTestApp } from '../../../test/helpers.js';
+import { createTestApp, FakeTelegram } from '../../../test/helpers.js';
 
 const tok = (t: string) => /token=([\w-]+)/.exec(t)![1]!;
 
@@ -68,6 +68,27 @@ describe('channels (FR-31..34, TC-11, TC-16)', () => {
     ctx.deps.clock.advance(11 * 60_000);
     await request(ctx.app).post('/api/v1/telegram/webhook/s3cret-webhook').send({ update_id: 5, message: { text: `/start ${body.code}`, chat: { id: 1 } } });
     expect((ctx.deps.db.prepare("SELECT count(*) c FROM notification_channels WHERE type='telegram'").get() as any).c).toBe(0);
+  });
+
+  it('Telegram: the link code comes with a direct link to the bot', async () => {
+    const telegram = Object.assign(new FakeTelegram(), { botUsername: async () => 'medguard_bot' });
+    const ctx = createTestApp({ telegram }, { env: { TELEGRAM_MODE: 'polling', TELEGRAM_BOT_TOKEN: '1:x' } });
+    const { body } = await (await ctx.login('p@x.com')).agent.post('/api/v1/channels/telegram/link-code');
+    expect(body).toMatchObject({ enabled: true, botUrl: `https://t.me/medguard_bot?start=${body.code}` });
+  });
+
+  it('Telegram: the code still works by hand when the bot name is unavailable; mode off is reported', async () => {
+    const telegram = Object.assign(new FakeTelegram(), { botUsername: async () => Promise.reject(new Error('offline')) });
+    const on = createTestApp({ telegram }, { env: { TELEGRAM_MODE: 'polling', TELEGRAM_BOT_TOKEN: '1:x' } });
+    expect((await (await on.login('p@x.com')).agent.post('/api/v1/channels/telegram/link-code')).body).toMatchObject({ enabled: true, botUrl: null });
+    const off = createTestApp();
+    expect((await (await off.login('p@x.com')).agent.post('/api/v1/channels/telegram/link-code')).body).toMatchObject({ enabled: false, botUrl: null });
+  });
+
+  it('Telegram: /start without a code explains how to connect', async () => {
+    const ctx = createTestApp({}, { env: { TELEGRAM_MODE: 'webhook', TELEGRAM_WEBHOOK_SECRET: 's3cret-webhook' } });
+    await request(ctx.app).post('/api/v1/telegram/webhook/s3cret-webhook').send({ update_id: 1, message: { text: '/start', chat: { id: 1 } } });
+    expect(ctx.deps.telegram.sent[0]!.text).toMatch(/Налаштування → Нагадування/);
   });
 
   it('PATCH quiet hours / enabled and DELETE; IDOR returns 404; admin forbidden', async () => {
