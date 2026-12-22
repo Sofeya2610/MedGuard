@@ -51,10 +51,11 @@ sofa_web/
 │  │  └─ docs/          # OpenAPI specification
 │  ├─ scripts/          # Build and database backup helpers
 │  ├─ test/             # Test helpers and tests
-│  ├─ data/             # SQLite database and datasets
-│  └─ .env.example      # Environment template
+│  └─ data/             # SQLite database and datasets (not in git)
 ├─ shared/              # Zod schemas and types used by client and server
-└─ docs/                # Plan, progress, decisions, test results
+├─ docs/                # Plan, progress, decisions, test results
+├─ .env.example         # Environment template
+└─ package.json         # npm workspaces and commands
 ```
 
 ---
@@ -81,14 +82,14 @@ npm install
 cp .env.example .env
 ```
 
-Open `.env` and set at least:
+The `.env` file lives in the project root and is used by both `npm run dev` and `npm start`. Open it and set at least:
 
 | Variable | Value |
 |---|---|
 | `JWT_ACCESS_SECRET` | Any random string, 32+ characters |
 | `DEMO_PASSWORD` | Optional, password for demo accounts (default `DemoPass-2026!`) |
 
-All other values work out of the box for local development. Emails are printed to the console (`MAIL_DRIVER=console`).
+All other values work out of the box for local development. Relative paths in `.env` (such as `./data/medguard.sqlite`) are resolved from the `server/` folder. Emails are printed to the console (`MAIL_DRIVER=console`).
 
 ### 3. Create the database and demo data
 
@@ -118,7 +119,7 @@ npm run build
 npm start
 ```
 
-The API serves the built web app from the same origin. Open **http://localhost:3000**. API documentation is at `/api/docs`, and a health check is at `/health`.
+Set `NODE_ENV=production` in `.env` first. The API then serves the built web app from the same origin. Open **http://localhost:3000**. API documentation is at `/api/docs`, and a health check is at `/health`.
 
 ### Demo accounts
 
@@ -138,5 +139,5 @@ Demo data is synthetic and for testing only.
 | `npm run typecheck` | TypeScript check for all workspaces |
 | `npm run lint` | ESLint |
 | `npm run sync:ddinter -- --download` | Download and import the DDInter interaction database |
-| `npm run sync:drlz -- data/<file>.csv` | Import the Ukrainian drug register from a CSV file |
+| `npm run sync:drlz -- data/<file>.csv` | Import the Ukrainian drug register from a CSV file in `server/data/` |
 | `npm run create-admin -- you@example.com` | Create an administrator account (`ADMIN_PASSWORD` in `.env`) |
