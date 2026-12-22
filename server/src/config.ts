@@ -15,6 +15,8 @@ export type Config = {
   accessTtlSeconds: number;
   refreshTtlDays: number;
   cookieSecure: boolean;
+  /** Number of reverse proxies in front of the API; 0 = X-Forwarded-For is not trusted. */
+  trustProxy: number;
   bcryptCost: number;
   actionTokenTtlHours: number;
   mailDriver: 'console' | 'smtp';
@@ -71,6 +73,7 @@ const EnvSchema = z.object({
   JWT_ACCESS_TTL: z.string().default('15m'),
   REFRESH_TTL_DAYS: int(30),
   COOKIE_SECURE: bool(false),
+  TRUST_PROXY: int(0),
   BCRYPT_COST: int(12),
   ACTION_TOKEN_TTL_HOURS: int(24),
   MAIL_DRIVER: z.enum(['console', 'smtp']).default('console'),
@@ -131,6 +134,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     accessTtlSeconds,
     refreshTtlDays: e.REFRESH_TTL_DAYS,
     cookieSecure: e.COOKIE_SECURE,
+    trustProxy: e.TRUST_PROXY,
     bcryptCost: e.BCRYPT_COST,
     actionTokenTtlHours: e.ACTION_TOKEN_TTL_HOURS,
     mailDriver: e.MAIL_DRIVER,

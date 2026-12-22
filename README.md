@@ -1,5 +1,7 @@
 # MedGuard
 
+[![CI](https://github.com/Sofeya2610/MedGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/Sofeya2610/MedGuard/actions/workflows/ci.yml)
+
 **MedGuard** is a web application for managing a personal medication course. It helps a patient keep a list of prescribed medicines with doses and schedules. It checks how those medicines combine with each other and with the patient's diagnoses, sends reminders before every dose, and tracks how well the course is followed.
 
 The application has three roles:
@@ -27,6 +29,7 @@ Main features:
 | **Database** | SQLite (better-sqlite3) |
 | **Testing** | Vitest, Testing Library, Supertest |
 | **Tooling** | npm workspaces, ESLint, Prettier |
+| **Deployment** | Docker, GitHub Actions, Caddy (HTTPS), Azure VM |
 
 ### Project structure
 
@@ -45,7 +48,7 @@ sofa_web/
 │  │  ├─ modules/       # Feature modules: auth, prescriptions, interaction, adherence, care, admin…
 │  │  ├─ core/          # Auth, roles, errors, validation, rate limits, cache
 │  │  ├─ db/            # Connection, migrations, demo seed
-│  │  ├─ jobs/          # In-process reminder scheduler
+│  │  ├─ jobs/          # Reminder scheduler and Telegram polling
 │  │  ├─ integrations/  # Mail, Telegram, Web Push, RxNorm, openFDA
 │  │  ├─ cli/           # Admin and data import commands
 │  │  └─ docs/          # OpenAPI specification
@@ -54,6 +57,9 @@ sofa_web/
 │  └─ data/             # SQLite database and datasets (not in git)
 ├─ shared/              # Zod schemas and types used by client and server
 ├─ docs/                # Plan, progress, decisions, test results
+├─ deploy/              # Server setup: compose file, Caddy, install, update and backup scripts
+├─ .github/workflows/   # CI: checks, tests, Docker image
+├─ Dockerfile           # Production image
 ├─ .env.example         # Environment template
 └─ package.json         # npm workspaces and commands
 ```
@@ -71,8 +77,8 @@ sofa_web/
 ### 1. Get the code and install dependencies
 
 ```bash
-git clone <repository-url> sofa_web
-cd sofa_web
+git clone https://github.com/Sofeya2610/MedGuard.git
+cd MedGuard
 npm install
 ```
 
@@ -121,7 +127,7 @@ npm start
 
 Set `NODE_ENV=production` in `.env` first. The API then serves the built web app from the same origin. Open **http://localhost:3000**. API documentation is at `/api/docs`, and a health check is at `/health`.
 
-### Demo accounts
+### Demo accounts (local)
 
 | Role | Email | Password |
 |---|---|---|
@@ -141,3 +147,11 @@ Demo data is synthetic and for testing only.
 | `npm run sync:ddinter -- --download` | Download and import the DDInter interaction database |
 | `npm run sync:drlz -- data/<file>.csv` | Import the Ukrainian drug register from a CSV file in `server/data/` |
 | `npm run create-admin -- you@example.com` | Create an administrator account (`ADMIN_PASSWORD` in `.env`) |
+
+---
+
+## Deployment
+
+Every push to `main` runs the checks and tests, then publishes a Docker image to GitHub Container Registry. The server runs that image behind Caddy, which provides HTTPS. The database lives in a Docker volume and is copied daily.
+
+Step-by-step guide for an Azure virtual machine (in Ukrainian): [deploy/README.md](deploy/README.md).

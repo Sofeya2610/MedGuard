@@ -42,3 +42,6 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# database backups made on the server
+/deploy/backups/

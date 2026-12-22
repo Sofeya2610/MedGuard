@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+**/data
+**/*.sqlite*
+.git
+.github
+.claude
+.codex
+.vscode
+.idea
+deploy
+docs
+*.md

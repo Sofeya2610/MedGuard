@@ -1,0 +1,10 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself
+{$DOMAIN} {
+	encode zstd gzip
+
+	# internal counters are not for visitors
+	@internal path /metrics
+	respond @internal 404
+
+	reverse_proxy app:3000
+}

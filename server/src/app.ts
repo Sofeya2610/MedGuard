@@ -20,6 +20,7 @@ export function buildApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('etag', false);
+  app.set('trust proxy', config.trustProxy);
   app.locals.deps = deps;
 
   // request id first so every response (incl. errors) carries it

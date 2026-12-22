@@ -1,0 +1,42 @@
+# Production: Caddy (HTTPS) -> MedGuard. Settings and secrets live in deploy/.env on the server.
+name: medguard
+
+services:
+  app:
+    image: ghcr.io/sofeya2610/medguard:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_URL: https://${DOMAIN:?DOMAIN is not set in deploy/.env}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "1"
+      DATABASE_PATH: ./data/medguard.sqlite
+    volumes:
+      - data:/app/server/data
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:
