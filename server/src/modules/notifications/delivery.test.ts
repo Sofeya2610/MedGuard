@@ -15,6 +15,17 @@ async function setup() {
 const notifs = (ctx: any) => ctx.deps.db.prepare('SELECT * FROM notifications ORDER BY rowid').all() as any[];
 
 describe('isQuiet / backoff', () => {
+  it('the date at the end of a sentence is followed by a single dot', async () => {
+    const ctx = createTestApp({}, { seed: true });
+    const u = await ctx.login('dots@x.com');
+    addChannel(ctx, u.id, 'telegram');
+    const now = ctx.deps.clock.now();
+    const { eventId } = makeEvent(ctx, u.id, { plannedAt: now.toISOString() });
+    planNotifications(ctx.deps.db, eventId, now);
+    await deliverDue(ctx.deps, now);
+    expect(ctx.deps.telegram.sent[0]!.text).toMatch(/\d+ січ\. Не змінюйте/);
+  });
+
   it('22:00–07:00 crosses midnight', () => {
     const ch = { quietFrom: '22:00', quietTo: '07:00' };
     const tz = 'Europe/Kyiv';

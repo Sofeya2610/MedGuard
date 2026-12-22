@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createTestApp, FakeTelegram } from '../../../test/helpers.js';
+import { addChannel, createTestApp, FakeTelegram, makeEvent } from '../../../test/helpers.js';
 
 const tok = (t: string) => /token=([\w-]+)/.exec(t)![1]!;
 
@@ -89,6 +89,25 @@ describe('channels (FR-31..34, TC-11, TC-16)', () => {
     const ctx = createTestApp({}, { env: { TELEGRAM_MODE: 'webhook', TELEGRAM_WEBHOOK_SECRET: 's3cret-webhook' } });
     await request(ctx.app).post('/api/v1/telegram/webhook/s3cret-webhook').send({ update_id: 1, message: { text: '/start', chat: { id: 1 } } });
     expect(ctx.deps.telegram.sent[0]!.text).toMatch(/Налаштування → Нагадування/);
+  });
+
+  it('Telegram: with two accounts in one chat a button acts on the account that owns the dose', async () => {
+    const ctx = createTestApp({}, { seed: true, env: { TELEGRAM_MODE: 'webhook', TELEGRAM_WEBHOOK_SECRET: 's3cret-webhook' } });
+    const first = await ctx.login('first@x.com');
+    const second = await ctx.login('second@x.com');
+    const other = await ctx.login('other@x.com');
+    addChannel(ctx, first.id, 'telegram', { address: '4242' });
+    addChannel(ctx, second.id, 'telegram', { address: '4242' });
+    addChannel(ctx, other.id, 'telegram', { address: '9999' });
+    const plannedAt = ctx.deps.clock.now().toISOString();
+    const events = [first, second, other].map((u) => makeEvent(ctx, u.id, { plannedAt }).eventId);
+    for (const [i, id] of events.entries())
+      await request(ctx.app)
+        .post('/api/v1/telegram/webhook/s3cret-webhook')
+        .send({ update_id: i + 1, callback_query: { data: `take:${id}`, message: { chat: { id: 4242 } } } });
+    const status = (id: string) => (ctx.deps.db.prepare('SELECT status FROM intake_events WHERE id=?').get(id) as any).status;
+    // the third dose belongs to a person who is not linked to this chat
+    expect(events.map(status)).toEqual(['taken', 'taken', 'planned']);
   });
 
   it('PATCH quiet hours / enabled and DELETE; IDOR returns 404; admin forbidden', async () => {

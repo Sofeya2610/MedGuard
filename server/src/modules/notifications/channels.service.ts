@@ -124,10 +124,14 @@ export class ChannelService {
       if (cb.id) await this.d.telegram.answerCallback?.(String(cb.id)).catch(() => undefined);
       // inline button from a reminder: take:<eventId> | snooze:<eventId>:<10|30|60>
       const chat = String(cb.message?.chat?.id ?? cb.from?.id ?? '');
-      const ch = db
-        .prepare("SELECT user_id FROM notification_channels WHERE type='telegram' AND address=? AND verified=1 AND enabled=1")
-        .get(chat) as any;
       const m = /^(take|snooze):([0-9a-f-]{36})(?::(10|30|60))?$/.exec(String(cb.data));
+      // one chat may be linked to several accounts: act for the one that owns this dose
+      const ch = db
+        .prepare(
+          `SELECT c.user_id FROM notification_channels c LEFT JOIN intake_events e ON e.id=? AND e.patient_id=c.user_id
+           WHERE c.type='telegram' AND c.address=? AND c.verified=1 AND c.enabled=1 ORDER BY e.id IS NULL LIMIT 1`,
+        )
+        .get(m?.[2] ?? null, chat) as any;
       if (ch && m) {
         let reply: string;
         try {

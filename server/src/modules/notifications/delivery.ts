@@ -121,6 +121,8 @@ function staleReason(db: Db, r: Row, now: Date): string | null {
 
 function compose(d: AppDeps, r: Row, now: Date) {
   const local = DateTime.fromISO(r.planned_at, { zone: r.recipient_tz }).setLocale('uk').toFormat('HH:mm, d LLL');
+  /** For the end of a sentence: the shortened month already has a dot. */
+  const localEnd = local.replace(/\.$/, '');
   const dose = `${r.dose_amount} ${r.dose_unit}`;
   if (r.kind === 'escalation') {
     return {
@@ -143,7 +145,7 @@ function compose(d: AppDeps, r: Row, now: Date) {
   if (r.kind === 'upcoming') {
     return {
       title: 'MedGuard: незабаром прийом ліків',
-      body: `${r.trade_name}, ${dose} — ${local}. Ми нагадаємо ще раз, коли настане час.`,
+      body: `${r.trade_name}, ${dose} — ${localEnd}. Ми нагадаємо ще раз, коли настане час.`,
       actions: undefined,
     };
   }
@@ -152,7 +154,7 @@ function compose(d: AppDeps, r: Row, now: Date) {
   const snooze = signActionToken(r.event_id, 'snooze', d.config, now, expires);
   return {
     title: r.kind === 'last_call' ? 'MedGuard: прийом ще не відмічено' : 'MedGuard: час прийняти ліки',
-    body: `${r.trade_name}, ${dose} — ${local}.${r.kind === 'last_call' ? ` Відмітьте до ${DateTime.fromMillis(deadlineMs(r), { zone: r.recipient_tz }).toFormat('HH:mm')}.` : ''} Не змінюйте дозування самостійно; питання — до лікаря.`,
+    body: `${r.trade_name}, ${dose} — ${localEnd}.${r.kind === 'last_call' ? ` Відмітьте до ${DateTime.fromMillis(deadlineMs(r), { zone: r.recipient_tz }).toFormat('HH:mm')}.` : ''} Не змінюйте дозування самостійно; питання — до лікаря.`,
     actions: { take, snooze },
   };
 }
