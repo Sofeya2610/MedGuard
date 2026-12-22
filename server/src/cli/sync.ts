@@ -3,11 +3,11 @@ import { loadConfig } from '../config.js';
 import { createDeps } from '../bootstrap.js';
 import { SYNC_SOURCES, runSync, type SyncSource } from '../modules/admin/sync/run.js';
 
-// usage: npm run sync:ddinter [-- --download] [-- --create-missing]   |   npm run sync:drlz [-- <file.csv> | --url <url>]
+// usage: npm run sync:ddinter [-- --download] [-- --create-missing] [-- --replace-demo]   |   npm run sync:drlz [-- <file.csv> | --url <url>] [--replace-demo]
 loadEnv();
 const [source, ...rest] = process.argv.slice(2);
 if (!SYNC_SOURCES.includes(source as SyncSource)) {
-  console.error(`Usage: sync <${SYNC_SOURCES.join('|')}> [file] [--download] [--create-missing] [--url <url>] [--encoding <label>]`);
+  console.error(`Usage: sync <${SYNC_SOURCES.join('|')}> [file] [--download] [--create-missing] [--replace-demo] [--url <url>] [--encoding <label>]`);
   process.exit(1);
 }
 const flag = (n: string) => rest.includes(n);
@@ -21,6 +21,7 @@ const run = await runSync(deps, source as SyncSource, {
   encoding: val('--encoding'),
   download: flag('--download'),
   createMissing: flag('--create-missing'),
+  replaceDemo: flag('--replace-demo'),
 });
 console.log(JSON.stringify(run, null, 2));
 deps.db.close();

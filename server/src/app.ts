@@ -12,6 +12,7 @@ import { errorHandler, notFoundHandler } from './core/errors.js';
 import { apiLimiter, authLimiter } from './core/rate-limit.js';
 import { healthRouter } from './modules/health/routes.js';
 import { mountModules } from './modules/index.js';
+import { DRLZ_UPLOAD_PATH } from './modules/admin/routes.js';
 import { mountDocs } from './docs/serve.js';
 
 export function buildApp(deps: AppDeps): Express {
@@ -36,7 +37,9 @@ export function buildApp(deps: AppDeps): Express {
     res.on('finish', () => deps.metrics.httpRequests.inc({ method: req.method, status: String(res.statusCode) }));
     next();
   });
-  app.use(express.json({ limit: '100kb' }));
+  const smallJson = express.json({ limit: '100kb' });
+  // the register upload is parsed by its own route, after authentication
+  app.use((req, res, next) => (req.path === `/api/v1${DRLZ_UPLOAD_PATH}` ? next() : smallJson(req, res, next)));
   app.use(cookieParser());
 
   app.use(healthRouter(deps));

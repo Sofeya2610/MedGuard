@@ -2,6 +2,7 @@ import type { AppDeps } from '../../core/deps.js';
 import type { Db } from '../../db/connection.js';
 import type { RxNormClient } from '../../integrations/rxnorm.js';
 import { HttpError } from '../../core/errors.js';
+import { parseInn } from './inn.js';
 import { normalizeQuery, rebuildSearchIndex, similarity } from './search.js';
 
 export type DrugDto = {
@@ -67,13 +68,6 @@ export async function getDrugLabel(d: Pick<AppDeps, 'db' | 'cache' | 'openfda'>,
   }
 }
 
-function splitInn(inn: string): string[] {
-  return inn
-    .split(/\s*(?:\+|,|;|\/| and | та )\s*/i)
-    .map((s) => normalizeQuery(s))
-    .filter(Boolean);
-}
-
 /**
  * Links a drug to active substances: by local name match first, then RxNorm approximateTerm.
  * Never throws on external failure — the drug simply stays unverified (degraded=true).
@@ -87,7 +81,7 @@ export async function normalizeDrugToSubstances(
   if (existing.length) return { substanceIds: existing, normalized: true, degraded: false };
   const drug = db.prepare('SELECT inn, trade_name FROM drugs WHERE id=?').get(drugId) as any;
   if (!drug) throw new HttpError(404, 'not_found', 'Drug not found');
-  const names = splitInn(drug.inn ?? '');
+  const { substances: names, complete } = parseInn(drug.inn);
   if (!names.length) return { substanceIds: [], normalized: false, degraded: false };
 
   const found = new Set<number>();
@@ -116,7 +110,8 @@ export async function normalizeDrugToSubstances(
     const link = db.prepare('INSERT OR IGNORE INTO drug_substances(drug_id,substance_id) VALUES (?,?)');
     db.transaction(() => {
       for (const id of found) link.run(drugId, id);
-      db.prepare('UPDATE drugs SET normalized=1 WHERE id=?').run(drugId);
+      // a partly recognised combination stays normalized=0, so checks report it as not verified (BR-04)
+      db.prepare('UPDATE drugs SET normalized=? WHERE id=?').run(complete && found.size === names.length ? 1 : 0, drugId);
     })();
     rebuildSearchIndex(db, drugId);
   }

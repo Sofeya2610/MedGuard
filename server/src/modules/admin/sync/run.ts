@@ -7,12 +7,13 @@ import { SafeHttp, hostOf } from '../../../integrations/http.js';
 import { bumpDataVersion, getDataVersion } from '../../interaction/data-version.js';
 import { DDINTER_FILES, downloadDdinter, importDdinter } from './ddinter.js';
 import { importDrlz } from './drlz.js';
+import { retireDemoDrugs, retireDemoInteractions } from './demo.js';
 import { mapUnnormalizedDrugs } from './rxnorm-map.js';
 import type { SyncStats } from './types.js';
 
 export const SYNC_SOURCES = ['drlz', 'ddinter', 'rxnorm-map'] as const;
 export type SyncSource = (typeof SYNC_SOURCES)[number];
-export type SyncOptions = { path?: string; url?: string; text?: string; encoding?: string; download?: boolean; createMissing?: boolean; ddinterBaseUrl?: string };
+export type SyncOptions = { path?: string; url?: string; text?: string; encoding?: string; download?: boolean; createMissing?: boolean; replaceDemo?: boolean; ddinterBaseUrl?: string };
 
 const STALE_RUN_MS = 30 * 60_000;
 
@@ -70,15 +71,17 @@ export async function runSync(d: AppDeps, source: SyncSource, opts: SyncOptions 
         if (!files.length) throw new Error(`No CSV files in ${dir}`);
       }
       stats = await importDdinter(db, files, { createMissing: opts.createMissing });
+      if (opts.replaceDemo) stats.demoRemoved = retireDemoInteractions(db);
     } else if (source === 'drlz') {
       const url = opts.url ?? (!opts.path && opts.text === undefined ? d.config.drlzDatasetUrl : undefined);
       const http = url ? new SafeHttp({ allowedHosts: [hostOf(url)], timeoutMs: Math.max(d.config.externalHttpTimeoutMs, 60_000) }) : undefined;
       stats = await importDrlz(db, { path: opts.path ? assertInsideDataDir(d, opts.path) : undefined, url, text: opts.text, encoding: opts.encoding }, undefined, http);
+      if (opts.replaceDemo) stats.demoRemoved = retireDemoDrugs(db);
     } else {
       stats = await mapUnnormalizedDrugs(d);
     }
     // dataset changed -> every cached compatibility result is stale (TC-19, TC-09)
-    const changed = stats.added + stats.updated > 0;
+    const changed = stats.added + stats.updated + (stats.demoRemoved ?? 0) > 0;
     const version = changed ? bumpDataVersion(db, clock, source, d.cache) : getDataVersion(db);
     db.prepare("UPDATE sync_runs SET status='success', finished_at=?, rows_added=?, rows_updated=?, rows_skipped=?, stats=? WHERE id=?").run(
       now(), stats.added, stats.updated, stats.skipped, JSON.stringify({ ...stats, dataVersion: version }), id,

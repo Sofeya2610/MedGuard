@@ -1,4 +1,5 @@
 import type { Db } from '../../db/connection.js';
+import { COMMON_NAMES } from './synonyms.js';
 
 const MAX_QUERY_LEN = 100;
 
@@ -42,7 +43,9 @@ export function similarity(a: string, b: string): number {
 type DrugParts = { trade: string; inn: string; atc: string; aliases: string[]; substances: string[] };
 
 function loadParts(db: Db, drugId?: number): Map<number, DrugParts> {
-  const where = drugId === undefined ? '' : 'WHERE d.id = ?';
+  // demo medicines are hidden from search after the real register has replaced them
+  const hideDemo = db.prepare("SELECT 1 FROM app_meta WHERE key='demo_drugs' AND value='off'").get() ? "AND d.source<>'demo'" : '';
+  const where = `WHERE 1=1 ${drugId === undefined ? '' : 'AND d.id = ?'} ${hideDemo}`;
   const args = drugId === undefined ? [] : [drugId];
   const map = new Map<number, DrugParts>();
   for (const r of db.prepare(`SELECT d.id, d.trade_name, d.inn, d.atc_code FROM drugs d ${where}`).all(...args) as any[]) {
@@ -56,7 +59,7 @@ function loadParts(db: Db, drugId?: number): Map<number, DrugParts> {
   for (const r of db.prepare(subSql).all(...args) as any[]) {
     const p = map.get(r.drug_id);
     if (!p) continue;
-    p.substances.push(r.name);
+    p.substances.push(r.name, ...(COMMON_NAMES[r.name] ?? []));
     if (r.name_uk) p.substances.push(r.name_uk);
   }
   return map;
@@ -87,6 +90,8 @@ export type DrugSearchHit = {
 };
 
 const THRESHOLD = 0.2;
+/** On equal similarity a medicine NAMED like the query goes before one that merely contains the substance. */
+const TRADE_NAME_BONUS = 0.05;
 
 function fieldScore(q: string, field: string): number {
   const f = normalizeQuery(field);
@@ -141,20 +146,23 @@ export function searchDrugs(db: Db, q: string, limit: number): DrugSearchHit[] {
     )
     .all(...ids) as any[]) {
     const arr = subs.get(r.drug_id) ?? subs.set(r.drug_id, []).get(r.drug_id)!;
-    arr.push(r.name);
+    arr.push(r.name, ...(COMMON_NAMES[r.name] ?? []));
     if (r.name_uk) arr.push(r.name_uk);
   }
 
   const scored: DrugSearchHit[] = [];
   for (const c of cand) {
-    let score = Math.max(
-      fieldScore(nq, c.trade_name),
+    const byTrade = fieldScore(nq, c.trade_name);
+    const best = Math.max(
+      byTrade,
       fieldScore(nq, c.inn ?? ''),
       ...(aliases.get(c.id) ?? []).map((a) => fieldScore(nq, a)),
       ...(subs.get(c.id) ?? []).map((a) => fieldScore(nq, a)),
     );
+    if (best < THRESHOLD) continue;
+    let score = byTrade === best ? best + TRADE_NAME_BONUS : best;
     if (c.inn && normalizeQuery(c.inn) === nq) score += 0.1;
-    if (score >= THRESHOLD) scored.push(toHit(c, Math.round(score * 1000) / 1000));
+    scored.push(toHit(c, Math.round(score * 1000) / 1000));
   }
   scored.sort((a, b) => b.score - a.score || a.tradeName.localeCompare(b.tradeName));
   return scored.slice(0, lim);

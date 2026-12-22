@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { AdminRuleBody, DrugMappingPutBody, Pagination } from '@medguard/shared';
 import type { AppDeps } from '../../core/deps.js';
@@ -18,14 +18,20 @@ const SyncBody = z
     encoding: z.string().max(30).optional(),
     download: z.boolean().optional(),
     createMissing: z.boolean().optional(),
+    replaceDemo: z.boolean().optional(),
   })
   .default({});
+
+/** The register CSV (~12 MB) is posted as JSON text, so this one route has its own limit, applied AFTER the admin check. */
+export const DRLZ_UPLOAD_PATH = '/admin/sync/drlz';
+const uploadJson = express.json({ limit: '40mb' });
 
 /** Reference-data administration. The admin role has NO access to patient data (BR-08). */
 export function adminRoutes(d: AppDeps): Router {
   const r = Router();
   const guard = [requireAuth, requireRole('admin')];
 
+  r.post(DRLZ_UPLOAD_PATH, ...guard, uploadJson, (_req, _res, next) => next());
   r.post('/admin/sync/:source', ...guard, validate(SourceParams, 'params'), validate(SyncBody, 'body'), async (req, res) => {
     const run = await runSync(d, String(req.params.source) as SyncSource, req.body, req.user!.id);
     res.json(run);

@@ -122,6 +122,8 @@ export function seedDemo(db: Db, opts: { demoPassword?: string; bcryptCost?: num
   const password = opts.demoPassword ?? 'DemoPass-2026!';
   const cost = opts.bcryptCost ?? 10;
 
+  const retired = (key: string) => Boolean(db.prepare("SELECT 1 FROM app_meta WHERE key=? AND value='off'").get(key));
+
   db.transaction(() => {
     const subId = new Map<string, number>();
     const insSub = db.prepare('INSERT OR IGNORE INTO active_substances(name,name_uk,rxcui,atc_code) VALUES (?,?,?,?)');
@@ -132,7 +134,7 @@ export function seedDemo(db: Db, opts: { demoPassword?: string; bcryptCost?: num
       `INSERT OR IGNORE INTO interactions(substance_a_id,substance_b_id,severity,mechanism,recommendation,source,license)
        VALUES (?,?,?,?,?,'manual-demo','demo')`,
     );
-    for (const [a, b, sev, mech, rec] of INTERACTIONS) {
+    for (const [a, b, sev, mech, rec] of retired('demo_interactions') ? [] : INTERACTIONS) {
       const x = subId.get(a)!;
       const y = subId.get(b)!;
       insInt.run(Math.min(x, y), Math.max(x, y), sev, mech, rec);
@@ -151,7 +153,7 @@ export function seedDemo(db: Db, opts: { demoPassword?: string; bcryptCost?: num
     );
     const insDS = db.prepare('INSERT OR IGNORE INTO drug_substances(drug_id,substance_id,strength) VALUES (?,?,?)');
     const insAlias = db.prepare('INSERT OR IGNORE INTO drug_aliases(drug_id,alias) VALUES (?,?)');
-    for (const [trade, inn, form, strength, atc, subs, aliases] of DRUGS) {
+    for (const [trade, inn, form, strength, atc, subs, aliases] of retired('demo_drugs') ? [] : DRUGS) {
       let row = findDrug.get(trade, 'demo') as any;
       if (!row) {
         const info = insDrug.run(trade, inn, form, strength, atc, subs.length ? 1 : 0, now);

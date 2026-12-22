@@ -5,7 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
 import { createTestApp } from '../../../test/helpers.js';
-import { extractSubstances } from './sync/drlz.js';
+import { decodeCsv, describeForm, extractSubstances } from './sync/drlz.js';
+import { importDdinter } from './sync/ddinter.js';
+import { seedDemo } from '../../db/seed.js';
+import { searchDrugs } from '../catalog/search.js';
 import { DDINTER_FILES, downloadDdinter, mapLevel } from './sync/ddinter.js';
 import { SafeHttp } from '../../integrations/http.js';
 import { bumpDataVersion, getDataVersion } from '../interaction/data-version.js';
@@ -214,6 +217,104 @@ describe('DRLZ import', () => {
     ctx.deps.rxnorm.terms.set('newstatin', { rxcui: '99999', name: 'newstatin', score: 10 });
     const r = await sync(a, 'rxnorm-map');
     expect(r.body).toMatchObject({ status: 'success', rowsUpdated: 1 });
+  });
+});
+
+describe('real State Register file (rows copied from reestr.csv, windows-1251)', () => {
+  const realText = () => decodeCsv(readFileSync(`${FIX}drlz-real-sample.csv`));
+  const drug = (ctx: any, reg: string) => ctx.deps.db.prepare('SELECT * FROM drugs WHERE drlz_reg_no=?').get(reg) as any;
+  const subs = (ctx: any, id: number) =>
+    (ctx.deps.db.prepare('SELECT s.name FROM drug_substances ds JOIN active_substances s ON s.id=ds.substance_id WHERE ds.drug_id=? ORDER BY s.name').all(id) as any[]).map((x) => x.name);
+
+  it('describeForm separates form and strength, and never takes a package size for a strength', () => {
+    expect(describeForm('таблетки, вкриті кишковорозчинною оболонкою, по 100 мг; по 14 таблеток у блістері')).toEqual({ form: 'таблетки, вкриті кишковорозчинною оболонкою', strength: '100 мг' });
+    expect(describeForm('таблетки, вкриті плівковою оболонкою, по 160 мг/12,5 мг/10 мг, по 10 таблеток у блістері')).toEqual({ form: 'таблетки, вкриті плівковою оболонкою', strength: '160 мг/12,5 мг/10 мг' });
+    expect(describeForm('розчин для інфузій, 5 мг/мл, по 100 мл у флаконі')).toEqual({ form: 'розчин для інфузій', strength: '5 мг/мл' });
+    expect(describeForm('мазь 0,025 % по 15 г у тубі')).toEqual({ form: 'мазь', strength: '0,025 %' });
+    expect(describeForm('краплі для перорального застосування по 30 мл або по 50 мл у флаконі').strength).toBeNull();
+    expect(describeForm('порошок для орального розчину по 5 г у саше').strength).toBeNull();
+  });
+
+  it('imports it: raw substances, bulk goods and outdated duplicates are left out, INN is linked, decoding is automatic', async () => {
+    const { ctx, a } = await admin();
+    const r = await sync(a, 'drlz', { text: realText() });
+    expect(r.body).toMatchObject({ status: 'success', rowsAdded: 6, rowsSkipped: 3 });
+    expect(r.body.stats).toMatchObject({ excluded: 3, incomplete: 2 });
+    expect(drug(ctx, 'UA/7802/01/01')).toMatchObject({ trade_name: 'АСПІРИН КАРДІО®', inn: 'Acetylsalicylic acid', strength: '100 мг', atc_code: 'B01AC06', normalized: 1 });
+    expect(subs(ctx, drug(ctx, 'UA/7802/01/01').id)).toEqual(['acetylsalicylic acid']);
+    expect(subs(ctx, drug(ctx, 'UA/18938/01/02').id)).toEqual(['amlodipine', 'hydrochlorothiazide', 'valsartan']);
+    expect(drug(ctx, 'UA/10532/01/01')).toBeUndefined(); // raw substance
+    expect(drug(ctx, 'UA/17824/01/01')).toBeUndefined(); // in bulk
+    expect((await sync(a, 'drlz', { text: realText() })).body).toMatchObject({ rowsAdded: 0, rowsUpdated: 0 });
+  });
+
+  it('BR-04: a combination known only in part is checked for the known part AND reported as not verified', async () => {
+    const { ctx, a } = await admin();
+    await sync(a, 'drlz', { text: realText() });
+    const partial = drug(ctx, 'UA/17127/01/02'); // "Valsartan and diuretics"
+    expect(partial.normalized).toBe(0);
+    expect(subs(ctx, partial.id)).toEqual(['valsartan']);
+    const p = await ctx.login('p@x.com');
+    expect((await p.agent.post('/api/v1/prescriptions/preview-check').send({ drugId: partial.id })).body.unverifiedDrugs).toEqual([partial.id]);
+    expect((await a.agent.get('/api/v1/admin/drug-mapping').query({ limit: 100 })).body.items.map((x: any) => x.id)).toContain(partial.id);
+  });
+
+  it('two real medicines produce the warfarin + aspirin finding; a substance absent from DDInter is not verified', async () => {
+    const { ctx, a } = await admin();
+    await sync(a, 'drlz', { text: realText(), replaceDemo: true });
+    await sync(a, 'ddinter', { replaceDemo: true });
+    const p = await ctx.login('p@x.com');
+    const warfarin = drug(ctx, 'UA/7943/01/01').id;
+    ctx.deps.db.prepare("INSERT INTO prescriptions(id,patient_id,drug_id,dose_amount,dose_unit,start_date,created_at) VALUES ('rx1',?,?,1,'t','2027-01-01','2027-01-01T00:00:00Z')").run(p.id, warfarin);
+    const r = (await p.agent.post('/api/v1/prescriptions/preview-check').send({ drugId: drug(ctx, 'UA/7802/01/01').id })).body;
+    expect(r).toMatchObject({ maxSeverity: 'major', unverifiedDrugs: [] });
+    expect(r.findings[0].source).toBe('ddinter');
+    const triple = drug(ctx, 'UA/18938/01/02').id; // valsartan is not in the DDInter fixture
+    expect((await p.agent.post('/api/v1/prescriptions/preview-check').send({ drugId: triple })).body.unverifiedDrugs).toEqual([triple]);
+  });
+
+  it('replaceDemo hides demo medicines from search, keeps the ones already in a course, and survives db:seed', async () => {
+    const { ctx, a } = await admin();
+    const { db } = ctx.deps;
+    const p = await ctx.login('p@x.com');
+    db.prepare("INSERT INTO prescriptions(id,patient_id,drug_id,dose_amount,dose_unit,start_date,created_at) VALUES ('rx1',?,1,1,'t','2027-01-01','2027-01-01T00:00:00Z')").run(p.id);
+    const r = await sync(a, 'drlz', { text: realText(), replaceDemo: true });
+    expect(r.body.stats.demoRemoved).toBe(30);
+    seedDemo(db, { bcryptCost: 4 });
+    expect(count(ctx, "SELECT count(*) c FROM drugs WHERE source='demo'")).toBe(1);
+    expect(searchDrugs(db, 'варфарин', 10).map((x) => x.tradeName)).toEqual(['ВАРФАРЕКС®']);
+    expect(JSON.stringify((await p.agent.get('/api/v1/prescriptions')).body)).toContain('Варфарин Нікомед');
+  });
+
+  it('an admin mapping made by hand is not undone by the next import', async () => {
+    const { ctx, a } = await admin();
+    await sync(a, 'drlz', { text: realText() });
+    const id = drug(ctx, 'UA/17127/01/02').id;
+    await a.agent.put('/api/v1/admin/drug-mapping').send({ drugId: id, substances: ['valsartan', 'hydrochlorothiazide'] });
+    await sync(a, 'drlz', { text: realText() });
+    expect(drug(ctx, 'UA/17127/01/02').normalized).toBe(1);
+    expect(subs(ctx, id)).toEqual(['hydrochlorothiazide', 'valsartan']);
+  });
+
+  it('accepts a register-sized upload from an admin only; other routes keep the 100 KB limit', async () => {
+    const { ctx, a } = await admin();
+    const big = `${realText()}${'\r\n'.repeat(200_000)}`;
+    expect((await sync(a, 'drlz', { text: big })).body.status).toBe('success');
+    const p = await ctx.login('p@x.com');
+    expect((await sync(p, 'drlz', { text: big })).status).toBe(403);
+    expect((await sync(a, 'ddinter', { path: 'x'.repeat(200_000) })).body.code).toBe('payload_too_large');
+  });
+
+  it('DDInter: spelling variants and routes meet the local INN, the highest severity of repeated pairs wins, order does not matter', async () => {
+    const { ctx } = await admin();
+    const { db } = ctx.deps;
+    db.prepare("INSERT INTO active_substances(name) VALUES ('aciclovir'),('xylometazoline')").run();
+    const csv = 'DDInterID_A,Drug_A,DDInterID_B,Drug_B,Level\n1,Acyclovir,2,Warfarin,Major\n2,Warfarin,1,Acyclovir,Minor\n3,Xylometazoline (nasal),2,Warfarin,Moderate\n';
+    const run = () => importDdinter(db, ['x.csv'], { readText: () => csv });
+    expect(await run()).toMatchObject({ added: 2, updated: 0 });
+    expect(await run()).toMatchObject({ added: 0, updated: 0 });
+    const sev = (n: string) => (db.prepare("SELECT i.severity FROM interactions i JOIN active_substances s ON s.id IN (i.substance_a_id,i.substance_b_id) WHERE s.name=? AND i.source='ddinter'").get(n) as any).severity;
+    expect([sev('aciclovir'), sev('xylometazoline')]).toEqual(['major', 'moderate']);
   });
 });
 

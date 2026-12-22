@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'csv-parse/sync';
-import type { Severity } from '@medguard/shared';
+import { compareSeverityDesc, type Severity } from '@medguard/shared';
 import type { Db } from '../../../db/connection.js';
 import type { SafeHttp } from '../../../integrations/http.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeQuery } from '../../catalog/search.js';
+import { canonicalSubstance } from '../../catalog/synonyms.js';
 import type { SyncStats } from './types.js';
 
 /** Real columns (verified against ddinter2.scbdd.com downloads on 2026-12-19): DDInterID_A, Drug_A, DDInterID_B, Drug_B, Level. */
@@ -13,15 +14,8 @@ export const DDINTER_FILES = ['A', 'B', 'D', 'H', 'L', 'P', 'R', 'V'].map((c) =>
 export const DDINTER_LICENSE = 'CC BY-NC-SA 4.0';
 export const DDINTER_BASE_URL = 'https://ddinter2.scbdd.com/static/media/download';
 
-/** USAN/brand-style names DDInter uses -> the INN names stored locally. */
-const SYNONYMS: Record<string, string> = {
-  aspirin: 'acetylsalicylic acid',
-  acetaminophen: 'paracetamol',
-  'acetylsalicylic acid': 'acetylsalicylic acid',
-  'nitroglycerin': 'nitroglycerin',
-  'glyceryl trinitrate': 'nitroglycerin',
-  'levothyroxine sodium': 'levothyroxine',
-};
+/** DDInter lists some medicines per route: "Xylometazoline (nasal)". */
+const ROUTE_RE = /\s*\((?:nasal|ophthalmic|topical|otic|rectal|vaginal|inhalation)\)$/i;
 
 export function mapLevel(level: string): Severity {
   const l = String(level ?? '').trim().toLowerCase();
@@ -52,10 +46,13 @@ export function importDdinter(db: Db, csvFiles: string[], opts: { createMissing?
   const insSub = db.prepare('INSERT INTO active_substances(name,ddinter_id) VALUES (?,?)');
   const setDdId = db.prepare('UPDATE active_substances SET ddinter_id=COALESCE(ddinter_id,?) WHERE id=?');
   const resolve = (name: string, ddId: string): number | null => {
-    let key = normalizeQuery(name);
-    key = SYNONYMS[key] ? normalizeQuery(SYNONYMS[key]!) : key;
+    let key = canonicalSubstance(name);
     if (!key) return null;
     let id = byName.get(key);
+    if (id === undefined && ROUTE_RE.test(name)) {
+      key = canonicalSubstance(name.replace(ROUTE_RE, ''));
+      id = byName.get(key);
+    }
     if (id === undefined && opts.createMissing) {
       id = Number(insSub.run(key, ddId || null).lastInsertRowid);
       byName.set(key, id);
@@ -72,6 +69,9 @@ export function importDdinter(db: Db, csvFiles: string[], opts: { createMissing?
   const seenNames = new Set<string>();
   const matchedNames = new Set<string>();
   const unmatched = new Set<string>();
+
+  /** Several DDInter records can describe one local pair (duplicated files, routes, salts): the highest severity wins (BR-04). */
+  const pairs = new Map<string, { x: number; y: number; sev: Severity }>();
 
   db.transaction(() => {
     for (const file of csvFiles) {
@@ -103,15 +103,23 @@ export function importDdinter(db: Db, csvFiles: string[], opts: { createMissing?
         }
         const [x, y] = ia < ib ? [ia, ib] : [ib, ia]; // canonical pair order
         const sev = mapLevel(r.Level);
-        const cur = find.get(x, y, 'ddinter') as any;
-        if (!cur) {
-          ins.run(x, y, sev, DDINTER_LICENSE);
-          stats.added++;
-        } else if (cur.severity !== sev) {
-          upd.run(sev, DDINTER_LICENSE, cur.id);
-          stats.updated++;
-        } else stats.skipped++;
+        const seen = pairs.get(`${x}:${y}`);
+        if (!seen) pairs.set(`${x}:${y}`, { x, y, sev });
+        else {
+          if (compareSeverityDesc(sev, seen.sev) < 0) seen.sev = sev;
+          stats.skipped++;
+        }
       }
+    }
+    for (const { x, y, sev } of pairs.values()) {
+      const cur = find.get(x, y, 'ddinter') as any;
+      if (!cur) {
+        ins.run(x, y, sev, DDINTER_LICENSE);
+        stats.added++;
+      } else if (cur.severity !== sev) {
+        upd.run(sev, DDINTER_LICENSE, cur.id);
+        stats.updated++;
+      } else stats.skipped++;
     }
   })();
   stats.unmatchedNames = [...unmatched].sort().slice(0, 500);

@@ -4,7 +4,8 @@ import type { AppDeps } from '../../core/deps.js';
 import { HttpError } from '../../core/errors.js';
 import { audit } from '../../core/audit.js';
 import { bumpDataVersion } from '../interaction/data-version.js';
-import { normalizeQuery, rebuildSearchIndex } from '../catalog/search.js';
+import { canonicalSubstance } from '../catalog/synonyms.js';
+import { rebuildSearchIndex } from '../catalog/search.js';
 import { isKnownCondition, normalizeConditionCode } from '../catalog/conditions.js';
 import { runRow } from './sync/run.js';
 
@@ -14,9 +15,9 @@ export function listSyncRuns(d: AppDeps, page: number, limit: number) {
   return { items: rows.map(runRow), total, page, limit };
 }
 
-/** Drugs without any active substance (unverified in checks) — what an admin maps by hand. */
+/** Drugs whose active substances are unknown or only partly known (unverified in checks) — what an admin maps by hand. */
 export function listUnmapped(d: AppDeps, page: number, limit: number) {
-  const where = 'id NOT IN (SELECT drug_id FROM drug_substances)';
+  const where = '(normalized=0 OR id NOT IN (SELECT drug_id FROM drug_substances))';
   const total = (d.db.prepare(`SELECT count(*) c FROM drugs WHERE ${where}`).get() as any).c as number;
   const rows = d.db
     .prepare(`SELECT id, trade_name, inn, form, strength, source FROM drugs WHERE ${where} ORDER BY id LIMIT ? OFFSET ?`)
@@ -25,7 +26,7 @@ export function listUnmapped(d: AppDeps, page: number, limit: number) {
 }
 
 function substanceId(d: AppDeps, name: string, create: boolean): number {
-  const n = normalizeQuery(name);
+  const n = canonicalSubstance(name);
   const row = d.db.prepare('SELECT id FROM active_substances WHERE name=? COLLATE NOCASE OR name_uk=? COLLATE NOCASE').get(n, name.trim()) as any;
   if (row) return row.id;
   if (!create) throw new HttpError(422, 'validation_failed', `Unknown substance: ${name}`, [{ path: 'substance', message: `unknown substance ${name}` }]);
