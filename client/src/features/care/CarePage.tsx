@@ -31,6 +31,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState('');
   const [history, setHistory] = useState(true);
   const [alerts, setAlerts] = useState(true);
+  const [intake, setIntake] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
@@ -39,7 +40,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      await http.post('/care/links', { email: email.trim(), canViewHistory: history, receiveMissedAlerts: alerts });
+      await http.post('/care/links', { email: email.trim(), canViewHistory: history, receiveMissedAlerts: alerts, receiveIntakeAlerts: intake });
       toast.success(t('care.invited', { email: email.trim() }));
       setEmail('');
       onDone();
@@ -65,6 +66,10 @@ function InviteForm({ onDone }: { onDone: () => void }) {
         <label className="flex items-center justify-between gap-4">
           <span className="text-[15px] text-ink">{t('care.receiveMissedAlerts')}</span>
           <Switch checked={alerts} onCheckedChange={setAlerts} />
+        </label>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-[15px] text-ink">{t('care.receiveIntakeAlerts')}</span>
+          <Switch checked={intake} onCheckedChange={setIntake} />
         </label>
         <Button type="submit" loading={busy} className="w-full">
           <MailPlus aria-hidden /> {t('care.invite')}
@@ -121,6 +126,10 @@ function PatientCare() {
                     <label className="flex items-center justify-between gap-3 rounded-md bg-ivory/60 px-3.5 py-2.5 ring-1 ring-line">
                       <span className="text-sm text-ink">{t('care.receiveMissedAlerts')}</span>
                       <Switch checked={l.receiveMissedAlerts} onCheckedChange={(v) => patch(l.id, { receiveMissedAlerts: v })} />
+                    </label>
+                    <label className="flex items-center justify-between gap-3 rounded-md bg-ivory/60 px-3.5 py-2.5 ring-1 ring-line">
+                      <span className="text-sm text-ink">{t('care.receiveIntakeAlerts')}</span>
+                      <Switch checked={l.receiveIntakeAlerts} onCheckedChange={(v) => patch(l.id, { receiveIntakeAlerts: v })} />
                     </label>
                   </div>
                   <ConfirmDialog

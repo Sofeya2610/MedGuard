@@ -33,7 +33,7 @@ export class SafeHttp {
       return await (this.o.fetchImpl ?? fetch)(u, {
         ...init,
         redirect: 'error',
-        signal: ctrl.signal,
+        signal: init.signal ? AbortSignal.any([ctrl.signal, init.signal]) : ctrl.signal,
         headers: { 'User-Agent': 'MedGuard-Course/1.0', Accept: 'application/json', ...(init.headers as any) },
       });
     } finally {

@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { buildApp } from './app.js';
 import { createDeps } from './bootstrap.js';
 import { Scheduler } from './jobs/scheduler.js';
+import { TelegramPoller } from './jobs/telegram-poller.js';
 import { OffsetClock } from './core/clock.js';
 
 loadEnv();
@@ -22,10 +23,15 @@ if (config.schedulerEnabled) {
   scheduler.start();
 }
 
+const telegramPoller = new TelegramPoller(deps);
+telegramPoller.start();
+
 function shutdown(signal: string) {
   deps.logger.info({ signal }, 'shutting down');
   scheduler?.stop();
-  server.close(() => {
+  const pollerStopped = telegramPoller.stop();
+  server.close(async () => {
+    await pollerStopped;
     deps.db.close();
     process.exit(0);
   });

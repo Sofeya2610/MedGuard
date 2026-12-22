@@ -51,6 +51,7 @@ export const router = createBrowserRouter([
             ],
           },
           { element: <RequireRole roles={['patient', 'caregiver']} />, children: [{ path: '/care', lazy: () => import('@/features/care/CarePage').then((m) => ({ Component: m.CarePage })) }] },
+          { element: <RequireRole roles={['patient', 'caregiver']} />, children: [{ path: '/notifications', lazy: () => import('@/features/notifications/NotificationsPage').then((m) => ({ Component: m.NotificationsPage })) }] },
           { element: <RequireRole roles={['caregiver']} />, children: [{ path: '/care/patients/:id', lazy: () => import('@/features/care/CaregiverPatientPage').then((m) => ({ Component: m.CaregiverPatientPage })) }] },
           {
             element: <RequireRole roles={['admin']} />,

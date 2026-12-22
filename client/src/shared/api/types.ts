@@ -1,5 +1,5 @@
 // Response shapes of the MedGuard REST API (apps/api). Kept in one place; request bodies come from @medguard/shared.
-import type { CheckResult, Finding, IntakeStatus, MaxSeverity, Role, RxStatus } from '@medguard/shared';
+import type { CheckResult, Finding, InboxKind, IntakeStatus, MaxSeverity, Role, RxStatus } from '@medguard/shared';
 
 export type Paged<T> = { items: T[]; total: number; page: number; limit: number };
 
@@ -90,7 +90,7 @@ export type Channel = {
   quietFrom: string | null;
   quietTo: string | null;
 };
-export type TelegramCode = { code: string; expiresAt: string; instruction: string };
+export type TelegramCode = { enabled: boolean; botUrl: string | null; code: string; expiresAt: string; instruction: string };
 
 export type CareLink = {
   id: string;
@@ -101,8 +101,35 @@ export type CareLink = {
   status: 'pending' | 'accepted' | 'revoked';
   canViewHistory: boolean;
   receiveMissedAlerts: boolean;
+  receiveIntakeAlerts: boolean;
   createdAt: string;
 };
+
+export type InboxItem = {
+  id: string;
+  kind: InboxKind;
+  createdAt: string;
+  readAt: string | null;
+  patient: { id: string; name: string; canOpen: boolean } | null;
+  eventStatus: IntakeStatus | null;
+  linkStatus: CareLink['status'] | null;
+  data: {
+    drug?: string;
+    doseAmount?: number;
+    doseUnit?: string;
+    withFood?: boolean;
+    plannedAt?: string;
+    takenAt?: string | null;
+    late?: boolean;
+    repeated?: boolean;
+    status?: RxStatus;
+    endDate?: string;
+    prescriptionId?: string;
+    caregiver?: string;
+    email?: string;
+  };
+};
+export type InboxPage = Paged<InboxItem> & { unread: number };
 
 export type SyncRun = {
   id: number;

@@ -1,68 +1,75 @@
+import { useState } from 'react';
 import * as P from '@radix-ui/react-popover';
 import { Link } from 'react-router';
 import { Bell, BellRing } from 'lucide-react';
 import { useI18n } from '@/i18n';
-import { useToday } from '@/shared/api/queries';
-import { formatTime } from '@/shared/lib/dates';
-import { cn } from '@/shared/lib/cn';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { NotificationItem } from '@/features/notifications/NotificationItem';
+import { useNewNotifications } from '@/features/notifications/useNewNotifications';
+import { useInbox, useInboxActions } from '@/shared/api/queries';
 
-const OPEN = new Set(['planned', 'notified', 'snoozed']);
-
-/** Header bell: today's still-open doses, so a reminder is never more than one click away. */
+/** Header bell for patients and caregivers: the latest feed entries, one click away from every screen. */
 export function RemindersPopover() {
-  const { t, locale } = useI18n();
-  const today = useToday();
-  const open = (today.data?.items ?? []).filter((e) => OPEN.has(e.status));
-  const overdue = open.filter((e) => e.overdue).length;
-  const tz = today.data?.timezone ?? 'Europe/Kyiv';
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const inbox = useInbox(1, false, 6);
+  const { read, readAll } = useInboxActions();
+  const tz = user?.timezone ?? 'Europe/Kyiv';
+  const unread = inbox.data?.unread ?? 0;
+  const items = inbox.data?.items ?? [];
+  useNewNotifications(inbox.data?.items, tz);
   return (
-    <P.Root>
+    <P.Root open={open} onOpenChange={setOpen}>
       <P.Trigger className="relative grid size-11 place-items-center rounded-full text-ink-soft hover:bg-ink/[0.05] hover:text-ink">
-        {overdue ? <BellRing className="size-5 text-burgundy" aria-hidden /> : <Bell className="size-5" aria-hidden />}
-        {open.length > 0 && (
-          <span
-            className={cn(
-              'absolute right-1.5 top-1.5 grid min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold leading-[18px] ring-2 ring-ivory',
-              overdue ? 'bg-burgundy text-surface' : 'bg-rose text-burgundy-800',
-            )}
-          >
-            {open.length}
+        {unread ? <BellRing className="size-5 text-burgundy" aria-hidden /> : <Bell className="size-5" aria-hidden />}
+        {unread > 0 && (
+          <span aria-hidden className="absolute right-1 top-1.5 grid min-w-[18px] place-items-center rounded-full bg-burgundy px-1 text-[11px] font-bold leading-[18px] text-surface ring-2 ring-ivory">
+            {unread > 99 ? '99+' : unread}
           </span>
         )}
-        <span className="sr-only">{t('reminders.title')}{open.length ? `: ${open.length}` : ''}</span>
+        <span className="sr-only">
+          {t('notif.title')}
+          {unread ? `, ${t('notif.unreadCount', { n: unread })}` : ''}
+        </span>
       </P.Trigger>
       <P.Portal>
-        <P.Content align="end" sideOffset={8} className="z-50 w-[min(92vw,340px)] rounded-lg bg-surface p-2 shadow-lift ring-1 ring-ink/[0.06] data-[state=open]:animate-rise">
-          <div className="flex items-center justify-between px-3 pb-2 pt-2">
-            <p className="text-[15px] font-bold text-ink">{t('reminders.title')}</p>
-            <Link to="/settings/channels" className="text-sm font-semibold text-burgundy hover:underline">
-              {t('reminders.manage')}
-            </Link>
+        <P.Content align="end" sideOffset={8} className="z-50 w-[min(94vw,380px)] rounded-lg bg-surface p-2 shadow-lift ring-1 ring-ink/[0.06] data-[state=open]:animate-rise">
+          <div className="flex items-center justify-between gap-3 px-3 pb-2 pt-2">
+            <p className="text-[15px] font-bold text-ink">{t('notif.title')}</p>
+            {unread > 0 && (
+              <button type="button" onClick={() => readAll.mutate()} className="text-sm font-semibold text-burgundy hover:underline">
+                {t('notif.readAll')}
+              </button>
+            )}
           </div>
-          {open.length === 0 ? (
-            <p className="px-3 pb-4 pt-1 text-sm text-ink-muted">{today.isError ? t('reminders.unavailable') : t('reminders.none')}</p>
+          {items.length === 0 ? (
+            <p className="px-3 pb-3 pt-1 text-sm text-ink-muted">{inbox.isError ? t('notif.unavailable') : t('notif.none')}</p>
           ) : (
-            <ul className="max-h-80 overflow-y-auto">
-              {open.slice(0, 6).map((e) => (
-                <li key={e.id}>
-                  <P.Close asChild>
-                    <Link to="/today" className="flex items-center gap-3 rounded-md px-3 py-2.5 hover:bg-burgundy-50">
-                      <span className={cn('tabular w-12 text-[15px] font-bold', e.overdue ? 'text-burgundy' : 'text-ink')}>
-                        {formatTime(e.plannedAt, tz, locale)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-ink">{e.drug.name}</span>
-                        <span className="block text-sm text-ink-muted">
-                          {e.dose.amount} {e.dose.unit}
-                          {e.overdue ? ` · ${t('dose.overdue')}` : e.status === 'snoozed' ? ` · ${t('status.snoozed')}` : ''}
-                        </span>
-                      </span>
-                    </Link>
-                  </P.Close>
+            <ul className="max-h-[60vh] overflow-y-auto">
+              {items.map((n) => (
+                <li key={n.id}>
+                  <NotificationItem
+                    compact
+                    item={n}
+                    tz={tz}
+                    onOpen={(x) => {
+                      if (!x.readAt) read.mutate(x.id);
+                      setOpen(false);
+                    }}
+                  />
                 </li>
               ))}
             </ul>
           )}
+          <div className="mt-1 flex items-center justify-between border-t border-line px-3 pb-1 pt-2.5 text-sm font-semibold text-burgundy">
+            <Link to="/notifications" onClick={() => setOpen(false)} className="hover:underline">
+              {t('notif.all')}
+            </Link>
+            <Link to="/settings/channels" onClick={() => setOpen(false)} className="hover:underline">
+              {t('notif.channels')}
+            </Link>
+          </div>
         </P.Content>
       </P.Portal>
     </P.Root>

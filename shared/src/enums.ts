@@ -55,3 +55,11 @@ export type CheckResult = {
 export const DISCLAIMER_UK =
   'MedGuard — довідковий інструмент, а не медична консультація. База даних не охоплює всі можливі взаємодії; ' +
   'відсутність попередження не означає, що поєднання безпечне. Будь-які зміни в лікуванні узгоджуйте з лікарем.';
+
+/** Items of the in-app feed. dose_*, course_* and link_* are for the patient, care_* for the caregiver. */
+export const INBOX_KINDS = [
+  'dose_upcoming', 'dose_due', 'dose_last_call', 'dose_missed', 'course_ended',
+  'care_taken', 'care_skipped', 'care_missed', 'care_course',
+  'care_invite', 'care_revoked', 'link_accepted', 'link_declined', 'link_left',
+] as const;
+export type InboxKind = (typeof INBOX_KINDS)[number];

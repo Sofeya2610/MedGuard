@@ -19,11 +19,13 @@ export const CareInviteBody = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   canViewHistory: z.boolean().default(true),
   receiveMissedAlerts: z.boolean().default(true),
+  receiveIntakeAlerts: z.boolean().default(true),
 });
 export const CareLinkPatchBody = z.object({
   status: z.enum(['accepted', 'revoked']).optional(),
   canViewHistory: z.boolean().optional(),
   receiveMissedAlerts: z.boolean().optional(),
+  receiveIntakeAlerts: z.boolean().optional(),
 });
 
 export const AdminRuleBody = z.object({
